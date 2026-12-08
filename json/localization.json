@@ -929,7 +929,7 @@
 		["\"Time format\"","\"时间格式\""],
 		["\"Number format\"","\"数字格式\""],
 		["\"Prefer absolute dates over relative\"","\"优先使用绝对日期而非相对日期\""],
-		["\"1 local commit\":`\\$\\{(..)\\((.)\\.ahead\\)\\} local commits`","\"1 个本地提交\":`$${$1($2.ahead)} 个本地提交`"],
+		["\"1 local commit\":`\\$\\{((?:[A-Za-z$_][\\w$]*|\\(0,[A-Za-z$_][\\w$]*\\.[A-Za-z$_][\\w$]*\\)))\\(([A-Za-z$_][\\w$]*)\\.ahead\\)\\} local commits`","\"1 个本地提交\":`$${$1($2.ahead)} 个本地提交`"],
 		["changed file\\$\\{[A-Za-z$_][\\w$]\\((.).length\\)\\}","个更改的文件"],
 		[",\" into \",",",\"分支到\","],
 		["\"Adjust the filters to see all \",((?:[A-Za-z$_][\\w$]*|\\(0,[A-Za-z$_][\\w$]*\\.[A-Za-z$_][\\w$]*\\)))\\(([A-Za-z$_][\\w$]*)\\.length\\),\" \",\"changes\"","\"调整筛选条件以查看全部的\",$1($2.length),\"项更改\""],
@@ -1114,7 +1114,7 @@
 		["\"Preferences\"\\),\".\"","\"偏好设置\"),\" 中告诉我们它的位置。\""],
 		["\"Retry push\"","\"重试推送\""],
 		["`Pushing to \\$\\{(.).name\\}`","`推送到远程仓库($${$1.name})`"],
-		["\"`Updating submodules: \\$\\{(.)\\}`\"","\"`更新子模块: $${$1}`\""],
+		["`Updating submodules: \\$\\{(.)\\}`","`更新子模块: $${$1}`"],
 		["\"\"","\"\""]
 	],
 	"renderer_dev": [
