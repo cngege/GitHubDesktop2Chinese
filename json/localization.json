@@ -1115,6 +1115,8 @@
 		["\"Retry push\"","\"重试推送\""],
 		["`Pushing to \\$\\{(.).name\\}`","`推送到远程仓库($${$1.name})`"],
 		["`Updating submodules: \\$\\{(.)\\}`","`更新子模块: $${$1}`"],
+		["\"Resolve conflicts to continue \"","\"解决冲突以继续\""],
+		["\\(\"merge into\"\\)","\"(\"合并\")\""],
 		["\"\"","\"\""]
 	],
 	"renderer_dev": [
