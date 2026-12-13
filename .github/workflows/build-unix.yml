@@ -5,6 +5,11 @@ name: Build Linux and macOS
 
 on:
   workflow_dispatch:
+    inputs:
+      file_version:
+        description: '写入产物的版本号（与将要发布的 tag 一致，影响 minversion 校验与自更新比对）'
+        required: false
+        default: 'v1.3.1'
 
 permissions:
   contents: write
@@ -12,7 +17,9 @@ permissions:
 
 env:
   BUILD_TYPE: Release
-  FILE_VERSION: v1.3.0
+  # 以前这里写死 v1.3.0：产物版本会跟着 tag 走偏（自更新把旧版当最新、minversion 校验失真），
+  # 改为手动触发时填写，默认值随发布分支更新
+  FILE_VERSION: ${{ inputs.file_version }}
 
 jobs:
   build-linux:
@@ -55,7 +62,7 @@ jobs:
         run: |
           set +e
           set -o pipefail
-          ctest -R platform_logic_tests --output-on-failure 2>&1 | tee /tmp/ctest.log
+          ctest --output-on-failure 2>&1 | tee /tmp/ctest.log
           rc=$?
           if [ "$rc" -ne 0 ]; then
             grep -aE '^FAIL|FAILED|dyld|Library not loaded|No such file|error:' /tmp/ctest.log | head -15 | sed 's/^/::error::/'

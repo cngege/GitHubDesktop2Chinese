@@ -19,6 +19,8 @@
 #include <stdexcept>    // std::runtime_error
 #include <utility>      // std::pair / std::make_pair
 #include <atomic>       // std::atomic（WriteFile 临时文件序号）
+#include <chrono>       // std::chrono（ReplaceFileAtomic 重试间隔）
+#include <thread>       // std::this_thread::sleep_for（ReplaceFileAtomic 重试间隔）
 
 //////////////////////////////////////////////////////////////////////////
 // 平台相关头文件
@@ -32,6 +34,16 @@
     #endif
     #ifndef _CRT_SECURE_NO_WARNINGS
         #define _CRT_SECURE_NO_WARNINGS                             //消除 sprintf的警告
+    #endif
+    // 必须在 <windows.h> 之前定义，且两个都要：
+    // WIN32_LEAN_AND_MEAN 否则 windows.h 拉进旧版 <winsock.h>，与下面 httplib.h 的 <winsock2.h> 冲突；
+    // NOMINMAX 否则 windef.h 的 min/max 宏会破坏 std::numeric_limits<...>::max() 这类写法。
+    // 主程序能编过只是因为更靠前的 spdlog 头已定义过它们，头文件不能依赖调用方的包含顺序。
+    #ifndef WIN32_LEAN_AND_MEAN
+        #define WIN32_LEAN_AND_MEAN
+    #endif
+    #ifndef NOMINMAX
+        #define NOMINMAX
     #endif
 
     #include <tchar.h>
@@ -92,6 +104,7 @@ public:
                                  FILE_SHARE_READ | FILE_SHARE_WRITE,
                                  nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_TEMPORARY, nullptr);
         if(h == INVALID_HANDLE_VALUE) {
+            spdlog::debug("目录可写性探测失败: CreateFileW({}) 错误码 {}", probe.string(), ::GetLastError());
             return false;
         }
         ::CloseHandle(h);
@@ -449,9 +462,11 @@ public:
         switch (code) {
         case 2:   // ERROR_FILE_NOT_FOUND
         case 3:   hint = "路径不存在, 请确认 GitHub Desktop 安装目录是否正确"; break;
-        case 5:   hint = "权限不足, 或被杀毒/安全软件(如火绒、Defender)拦截"; break;
+        case 5:   hint = "访问被拒绝: 可能是目标文件被其他程序占用、目标带只读属性, "
+                         "或目录权限/安全软件限制 (三者错误码相同, 需按实际探测区分)"; break;
         case 19:  hint = "介质写保护"; break;
-        case 32:  hint = "文件被占用, 请完全退出 GitHub Desktop 后重试"; break;
+        case 32:  hint = "文件正被其他程序以不共享的方式打开 (不一定是 GitHub Desktop, "
+                         "编辑器/同步盘/杀毒都算), 请关闭占用它的程序后重试"; break;
         case 112: hint = "磁盘空间不足"; break;
         case 145: hint = "目标目录非空或路径指向了目录"; break;
         default:  break;
@@ -462,6 +477,66 @@ public:
         return msg;
 #else
         return std::string(std::strerror(static_cast<int>(code)));
+#endif
+    }
+
+    /**
+     * @brief 针对"替换/写入目标文件失败"给出成因明确的中文提示
+     * @param target 替换失败时的目标文件（被改名的对象），写入失败时即写入路径
+     * @param code   GetLastError / errno 的原始值，仅用于收窄判断
+     *
+     * 错误码本身区分不了成因：Windows 下 MoveFileExW 改名时，
+     * 目标被别的程序以不含 FILE_SHARE_DELETE 的句柄打开、目标带只读属性、
+     * 目录 ACL 不允许写入，返回的都是同一个 ERROR_ACCESS_DENIED(5)。
+     * 所以这里按"证据"逐个探测，而不是照错误码猜——
+     * 猜错会把用户引向"以管理员权限运行"这类对占用完全无效的处置。
+     */
+    static auto ReplaceFailureHint(const fs::path& target, unsigned long code) -> std::string {
+#if defined(_WIN32) || defined(_WIN64)
+        // 提示里始终带上原始错误码，便于用户照抄回报
+        const std::string tail = "(错误码 " + std::to_string(code) + ")";
+        // 1. 只读属性：改名在属性这一关就会被拒，与"占用"无法用错误码区分
+        const DWORD attr = ::GetFileAttributesW(target.c_str());
+        if(attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_READONLY) != 0) {
+            return "目标文件带只读属性, 去掉只读后重试即可; 以管理员身份运行同样绕不过只读属性 " + tail;
+        }
+
+        // 2. 独占试探目标句柄，用探测自己的错误码定性，而不是照改名返回的码猜：
+        //    MoveFileExW 在"目标被占用"时同样返回 5，直接读码就会把占用说成权限不足；
+        //    而这里自己发起的 CreateFileW 报什么是准确的——
+        //    别人的句柄共享模式不含 FILE_SHARE_DELETE 会报 32/33，
+        //    真正是当前账户拿不到 DELETE 权限才报 5。
+        HANDLE h = ::CreateFileW(target.c_str(), DELETE, 0, nullptr,
+                                 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if(h == INVALID_HANDLE_VALUE) {
+            const DWORD probe = ::GetLastError();
+            if(probe == 32 /*ERROR_SHARING_VIOLATION*/ || probe == 33 /*ERROR_LOCK_VIOLATION*/) {
+                return "目标文件正被其他程序占用（例如编辑器打开了它且未关闭）, 请关闭占用该文件的程序后重试;"
+                       " 以管理员身份运行无法绕过文件占用 " + tail;
+            }
+            if(probe == 5 /*ERROR_ACCESS_DENIED*/) {
+                return "当前账户对目标文件没有替换所需的权限(ACL), 请以管理员身份运行, "
+                       "或把本程序加入安全软件信任区 " + tail;
+            }
+        } else {
+            // 探测成功：此刻既无占用也无权限问题，改名失败多半是瞬时的或被拦截后放行
+            ::CloseHandle(h);
+        }
+
+        // 3. 目录不可写：这才是"权限/UAC"方向的问题
+        const fs::path dir = target.parent_path();
+        std::error_code ec;
+        if(!dir.empty() && fs::is_directory(dir, ec) && !ec && !is_dir_writable(dir)) {
+            return "目标所在目录不可写, 请以对该目录有写权限的账户运行, 或提权后重试 " + tail;
+        }
+
+        // 4. 三条都不成立才保留"安全软件拦截"的说法
+        return "未探测到只读属性/文件占用/目录不可写, 可能被杀毒或安全软件(如火绒、Defender)拦截 " + tail;
+#else
+        // POSIX 的 rename(2) 不受"句柄共享模式"限制, 打开中的文件也能被替换,
+        // 因此不套用上面的 Windows 语义, 只给中性措辞(具体原因见 strerror)。
+        (void)target;
+        return "目标无法被替换, 可能是目标被其他进程占用或权限不足 (错误码 " + std::to_string(code) + ")";
 #endif
     }
 
@@ -506,8 +581,7 @@ public:
 
         if(!WriteFileRaw(tmp, txt)) {
             // 写入失败：清掉半成品临时文件，目标文件保持原样
-            std::error_code rmec;
-            fs::remove(tmp, rmec);
+            RemoveWriteTemp(tmp);
             return false;
         }
 
@@ -522,11 +596,48 @@ public:
         }
 
         if(!ReplaceFileAtomic(tmp, filename)) {
-            std::error_code rmec;
-            fs::remove(tmp, rmec);
+            RemoveWriteTemp(tmp);
             return false;
         }
         return true;
+    }
+
+    /**
+     * @brief 删除写入过程留下的临时文件；删不掉时打出绝对路径
+     *
+     * 失败分支原先忽略 fs::remove 的错误码，极端情况（临时文件也被占用）下
+     * 会在安装目录里静默堆积 .tmp-<pid>-<seq> 文件，用户无从得知。
+     * 删除成功（或文件本来就不在）时保持静默，不制造噪音。
+     */
+    static void RemoveWriteTemp(const fs::path& tmp) {
+        std::error_code rmec;
+        fs::remove(tmp, rmec);
+        if(!rmec) {
+            return;
+        }
+#if defined(_WIN32) || defined(_WIN64)
+        // WriteFile 会把目标的权限位带到临时文件上（保证替换后 ACL 不变），
+        // 于是"目标只读"这条失败路径留下的临时文件本身也是只读的，
+        // 而 Windows 不允许直接删除只读文件——先清掉只读位再删一次。
+        const DWORD attr = ::GetFileAttributesW(tmp.c_str());
+        if(attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_READONLY) != 0) {
+            if(::SetFileAttributesW(tmp.c_str(), attr & ~DWORD(FILE_ATTRIBUTE_READONLY))) {
+                std::error_code retry_ec;
+                fs::remove(tmp, retry_ec);
+                if(!retry_ec) {
+                    return;
+                }
+                rmec = retry_ec;
+            }
+        }
+#endif
+        std::error_code pec;
+        fs::path abs = fs::absolute(tmp, pec);
+        if(pec || abs.empty()) {
+            abs = tmp;
+        }
+        spdlog::warn("写入过程残留的临时文件未能自动删除: {}（错误码 {}）, "
+                     "不影响目标文件内容, 可手动删除", abs.string(), rmec.value());
     }
 
     /**
@@ -574,6 +685,56 @@ public:
     }
 
     /**
+     * @brief 改名失败的错误码是否"疑似被占用"（对方释放句柄后重试就能成功）
+     */
+    static bool IsBusyReplaceError(unsigned long code) {
+#if defined(_WIN32) || defined(_WIN64)
+        return code == 5 || code == 32 || code == 33;  // ACCESS_DENIED / SHARING_VIOLATION / LOCK_VIOLATION
+#else
+        return code == EBUSY || code == EAGAIN || code == EINTR;
+#endif
+    }
+
+    /**
+     * @brief 是否为"再多次也一样失败"的确定性原因
+     *
+     * Windows 下占用与只读属性、目录/文件权限共用错误码 5，光看码无法区分，
+     * 因此重试前用实际探测排除后三类——否则每次失败都要白等几百毫秒。
+     * 占用（探测报 32/33）不在此列：对方释放句柄后重试就能成功。
+     */
+    static bool IsDeterministicReplaceFailure(const fs::path& to, unsigned long code) {
+#if defined(_WIN32) || defined(_WIN64)
+        (void)code;
+        const DWORD attr = ::GetFileAttributesW(to.c_str());
+        if(attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_READONLY) != 0) {
+            return true;
+        }
+        // 目标自身不给 DELETE 权限（ACL）：与占用不同，等多久都一样
+        HANDLE h = ::CreateFileW(to.c_str(), DELETE, 0, nullptr,
+                                 OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if(h == INVALID_HANDLE_VALUE) {
+            if(::GetLastError() == 5 /*ERROR_ACCESS_DENIED*/) {
+                return true;
+            }
+        } else {
+            ::CloseHandle(h);
+        }
+        const fs::path dir = to.parent_path();
+        std::error_code ec;
+        return !dir.empty() && fs::is_directory(dir, ec) && !ec && !is_dir_writable(dir);
+#else
+        // POSIX 下 IsBusyReplaceError 已只放行临时性错误
+        (void)to;
+        (void)code;
+        return false;
+#endif
+    }
+
+    static void SleepMillis(unsigned ms) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(ms));
+    }
+
+    /**
      * @brief 用 from 原子替换 to（同一文件系统内）
      * @return 替换是否成功
      *
@@ -581,23 +742,55 @@ public:
      * MoveFileExW + MOVEFILE_REPLACE_EXISTING；MOVEFILE_WRITE_THROUGH 保证
      * 替换在落盘后才返回。
      * POSIX 的 rename(2) 本身就是原子替换，直接使用。
+     *
+     * 改名失败时先有界重试再报错：编辑器（issue #55 里的 notepad-- 等）保存后
+     * 释放句柄往往只是几十毫秒的事，直接放弃会把可自愈的情况报成硬失败。
+     * 重试上限 3 次 × 200ms，总耗时 600ms，不超过 1 秒，避免拖慢整个汉化流程。
      */
     static auto ReplaceFileAtomic(const fs::path& from, const fs::path& to) -> bool {
+        constexpr int kMaxRetry = 3;
+        constexpr unsigned kRetryDelayMs = 200;
+        bool announced = false;
 #if defined(_WIN32) || defined(_WIN64)
-        if(::MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
-            return true;
+        for(int attempt = 0;; ++attempt) {
+            if(::MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+                return true;
+            }
+            const unsigned long err = ::GetLastError();
+            if(attempt >= kMaxRetry || !IsBusyReplaceError(err)
+               || IsDeterministicReplaceFailure(to, err)) {
+                // 带上探测出的确切成因：错误码 5 既可能是占用也可能是只读/权限
+                spdlog::error("替换目标文件:{} 时失败 - 错误码 {} ({})；{}",
+                              to.string(), err, SysErrorText(err), ReplaceFailureHint(to, err));
+                return false;
+            }
+            if(!announced) {
+                announced = true;   // 重试过程只留一条 info，不刷屏
+                spdlog::info("替换目标文件:{} 暂未成功(错误码 {}), 疑似被其他程序占用, 重试中(最多 {} 次)...",
+                             to.string(), err, kMaxRetry);
+            }
+            SleepMillis(kRetryDelayMs);
         }
-        const DWORD err = ::GetLastError();
-        spdlog::error("替换目标文件:{} 时失败 - 错误码 {} ({})", to.string(), err, SysErrorText(err));
-        return false;
 #else
-        std::error_code ec;
-        fs::rename(from, to, ec);
-        if(ec) {
-            spdlog::error("替换目标文件:{} 时失败 - {}", to.string(), ec.message());
-            return false;
+        for(int attempt = 0;; ++attempt) {
+            std::error_code ec;
+            fs::rename(from, to, ec);
+            if(!ec) {
+                return true;
+            }
+            const unsigned long err = static_cast<unsigned long>(ec.value());
+            if(attempt >= kMaxRetry || !IsBusyReplaceError(err)) {
+                spdlog::error("替换目标文件:{} 时失败 - 错误码 {} ({})；{}",
+                              to.string(), err, ec.message(), ReplaceFailureHint(to, err));
+                return false;
+            }
+            if(!announced) {
+                announced = true;
+                spdlog::info("替换目标文件:{} 暂未成功(错误码 {}), 重试中(最多 {} 次)...",
+                             to.string(), err, kMaxRetry);
+            }
+            SleepMillis(kRetryDelayMs);
         }
-        return true;
 #endif
     }
 

@@ -70,9 +70,12 @@ cl.exe -nologo -std:c++20 -EHsc -O2 -utf-8 "-DFILEVERSION=\"1.3.0\"" \
 
 ## 版本号约定
 
-- 源码默认 `FILE_VERSION` 为 `0.0.0-Dev.0`，发布时通过 CMake 参数 `-DFILE_VERSION=<tag>` 注入（CI 已自动从 tag 名读取）
-- 程序运行时会打印 `程序架构 / 版本`（`GitHubDesktop2Chinese.cpp:210`），版本号错会导致 json 的 `minversion` 校验告警
-- Release 说明维护在 `ReleaseBody.md`，发布前更新对应版本的更新日志
+- 源码默认 `FILE_VERSION` 为 `0.0.0-Dev.0`，发布时通过 CMake 参数 `-DFILE_VERSION=<tag>` 注入（`build.yml` 已自动从 tag 名读取；
+  手动触发的 `build-unix.yml` 没有 tag，用 `file_version` 输入项填本次要发的版本号，别留默认值）
+- 程序运行时会打印 `程序架构 / 版本`（搜索 `程序架构：-` 那条 `spdlog::info`），版本号错会导致 json 的 `minversion` 校验告警
+- Release 说明维护在 `ReleaseBody.md`：该文件是**下一次发布的正文**（`build.yml` 直接以 `bodyFile: "ReleaseBody.md"` 整份提交），
+  不是累积的更新日志；发布前在文件顶部新增本次版本的 `### <版本号> 更新内容` 小节，并在发版后删掉上一版的小节
+  （用户可见的行为变更写进 `#### ⚠️ 升级前必读（行为变更）`，脚本调用方关心的退出码 / 参数语义变化务必写明）。
 - 版本分级（`X.Y.Z`），按**变更性质与兼容性影响**判定，不以时间间隔或提交数量为依据：
   - `X`（MAJOR）：移除或改变现有命令行参数、映射文件结构不兼容、导致旧版本无法继续使用
   - `Y`（MINOR）：新增运行平台 / 发布产物、新增命令行参数、默认安全行为收紧等向后兼容的功能扩展

@@ -200,6 +200,14 @@ std::error_code copy_file_overwrite(const fs::path& from, const fs::path& to) {
     return ec;
 }
 
+// 存在性判断一律走 error_code 重载：抛出 filesystem_error 的 fs::exists(path)
+// 一旦在主流程里报错（路径非法、网络盘断开等），异常会逃逸出 main 直接终止进程，
+// 用户只会看到窗口一闪而过，连原因都没有（issue #55）。
+bool exists_nothrow(const fs::path& p) {
+    std::error_code ec;
+    return fs::exists(p, ec) && !ec;
+}
+
 // 解析远程下发的 localization.json。
 // 远程内容可能被代理/门户替换成 HTML 或截断，格式非法时必须返回失败而不是抛出。
 bool parse_localization_from_remote(const std::string& text) {
@@ -455,7 +463,9 @@ bool process_js_file(const fs::path& file_path, const JsFileTags& tags, int& fai
 
 
 // argv[0] 是程序路径
-int main(int argc, char* argv[])
+// 真正的入口在文件末尾：那里会先装崩溃守卫再调用本函数，
+// 本函数里逃逸出去的异常由那层兜住。
+static int run_main(int argc, char* argv[])
 {
     // 提权后的子进程：尽早接管父进程的控制台窗口，
     // 这样输出会继续显示在用户原来那个窗口里，不会弹出第二个黑窗口。
@@ -469,6 +479,27 @@ int main(int argc, char* argv[])
 
     // 初始化控制台（Windows: 设置 UTF-8 代码页与虚拟终端处理；macOS: 默认 UTF-8，无需设置）
     platform::console_init();
+
+    // 注册"关闭窗口前二次确认"处理器
+    // Windows: 注册控制台关闭处理器并弹出确认对话框
+    // macOS:   无法拦截窗口关闭，仅注册信号处理打印提示信息
+    // 必须在 CLI 解析之前：参数错误 / --help 走 app.exit() 直接返回，
+    // 注册太晚那些路径上点 X 就没有任何确认。
+    // 提权子进程跳过注册：它继承的是父进程的控制台窗口，父进程已经注册过，
+    // 两个进程都注册会让用户点 X 时弹两次确认框。
+    // 这里不能看 _elevated_child（尚未解析），只能直接扫 argv。
+    bool is_elevated_child_arg = false;
+    for(int i = 1; i < argc; ++i) {
+        if(argv[i] && std::string(argv[i]) == "--elevated-child") {
+            is_elevated_child_arg = true;
+            break;
+        }
+    }
+    if(!is_elevated_child_arg) {
+        if(!platform::register_close_confirmation()) {
+            spdlog::error("注册关闭二次确认弹窗处理失败！");
+        }
+    }
 
 
     FileVer = version_parse::Version(FILEVERSION);
@@ -515,26 +546,48 @@ int main(int argc, char* argv[])
                 if (!LocalizationJSON.string().ends_with(".json")) {
                     throw CLI::ValidationError("(-j,--json) 指定的本地化文件路径必须以.json结尾");
                 }
-                if (!fs::exists(LocalizationJSON)) {
-                    std::ofstream io(LocalizationJSON);
-                    io << std::setw(4) << localization << std::endl;
-                    io.close();
-                    throw CLI::ValidationError("(-j,--json) 指定的本地化文件不存在,已在指定位置创建");
+                if (!exists_nothrow(LocalizationJSON)) {
+                    // 只有确认父目录存在且可写时才尝试创建模板：
+                    // 否则 std::ofstream 会静默失败（不抛异常），而提示却声称"已创建"，
+                    // 用户按提示去找文件反而被误导。
+                    bool created = false;
+                    const fs::path parent = LocalizationJSON.parent_path();
+                    if(parent.empty() || (exists_nothrow(parent) && utils::is_dir_writable(parent))) {
+                        std::ofstream io(LocalizationJSON);
+                        if(io) {
+                            io << std::setw(4) << localization << std::endl;
+                            io.close();
+                            created = true;
+                        }
+                    }
+                    throw CLI::ValidationError(created
+                        ? "(-j,--json) 指定的本地化文件不存在, 已在指定位置创建模板"
+                        : "(-j,--json) 指定的本地化文件不存在, 且无法创建, 请检查目录是否存在且可写");
                 }
             }
             // 手动指定了GitHubDesktop资源文件目录
             if (!Base.string().empty()) {
-                if (!fs::exists(Base)) {
+                if (!exists_nothrow(Base)) {
                     throw CLI::ValidationError("(-g,--githubdesktoppath) 指定的资源文件目录不存在");
                 }
-                if (!fs::exists(Base / "index.html")) {
+                if (!exists_nothrow(Base / "index.html")) {
                     throw CLI::ValidationError("(-g,--githubdesktoppath) 指定的资源文件目录无效,该目录下应该是存放main.js和renderer.js文件的");
                 }
             }
         });
 
 
-        CLI11_PARSE(app, argc, argv);
+        // 不用 CLI11_PARSE：它在参数错误 / --help 时经 app.exit() 打印后直接 return，
+        // 没有暂停，用户看不清错误原因窗口就没了（issue #55）。
+        // 这里保持退出码语义与 app.exit(e) 完全一致，仅在返回前补一次暂停。
+        try {
+            app.parse(argc, argv);
+        }
+        catch(const CLI::ParseError& e) {
+            const int parse_ret = app.exit(e);
+            PAUSE
+            return parse_ret;
+        }
     }
 
     // 提权后的子进程：父进程已经定位好资源目录，直接复用，
@@ -572,6 +625,12 @@ int main(int argc, char* argv[])
             spdlog::info("请输入版本 如 1.2.3 (exit强制跳出):");
             std::string instr;
             std::cin >> instr;
+            if(!std::cin) {
+                // 输入流已结束（管道/重定向/EOF）：instr 保持不变且流处于失败态，
+                // 继续循环只会无限刷屏，参照 GetBasePath 的处理直接结束询问
+                spdlog::warn("没有可读取的输入, 结束版本指定.");
+                break;
+            }
             if(instr == "exit") {
                 break;
             }
@@ -585,13 +644,6 @@ int main(int argc, char* argv[])
                 break;
             }
         }
-    }
-
-    // 注册“关闭窗口前二次确认”处理器
-    // Windows: 注册控制台关闭处理器并弹出确认对话框
-    // macOS:   无法拦截窗口关闭，仅注册信号处理打印提示信息
-    if(!platform::register_close_confirmation()) {
-        spdlog::error("注册关闭二次确认弹窗处理失败！");
     }
 
     // 开发者声明
@@ -640,7 +692,7 @@ int main(int argc, char* argv[])
         LocalizationJSON = "localization.json";
     }
 
-    if(!rollback && !fs::exists(LocalizationJSON)) {
+    if(!rollback && !exists_nothrow(LocalizationJSON)) {
         // 读取项目更新时间
         try {
             std::string repoinfo;
@@ -744,7 +796,13 @@ int main(int argc, char* argv[])
                                             spdlog::error("失败 更新过程出现异常");
                                         }
                                         else {
-                                            // 立马退出 等待替换
+                                            // 立马退出 等待替换。
+                                            // 真正的新实例是 utils::UpdateProgram 派生的
+                                            // "cmd /c ping 127.0.0.1 -n 6 & move & start" 在数秒后
+                                            // 无参重启的；本窗口若在此直接返回，用户看不到任何说明
+                                            // 就没了（issue #55），所以先解释再停住。
+                                            spdlog::info("新版本已就绪, 数秒后自动替换并无参重启新程序; 本窗口不再继续汉化, 请等待或手动关闭.");
+                                            PAUSE
                                             return 0;
                                         }
                                     }
@@ -795,7 +853,7 @@ int main(int argc, char* argv[])
         // 没有指定仅从远程仓库获取汉化文件
         else {
             // 判断汉化映射文件是否存在, 不存在则创建一个
-            if (!fs::exists(LocalizationJSON)) {
+            if (!exists_nothrow(LocalizationJSON)) {
                 // 没有发现json文件,尝试从远程开源项目中获取
                 spdlog::warn("没有指定,或从指定位置没有发现 {} 文件", "localization.json");
                 spdlog::info("尝试从远程仓库中获取");
@@ -850,7 +908,7 @@ int main(int argc, char* argv[])
 
 
     // Github Desktop 存在目录没有提前设置
-    if (!fs::exists(Base) || !fs::exists(Base / "index.html")) {
+    if (!exists_nothrow(Base) || !exists_nothrow(Base / "index.html")) {
         // 自动发现本地 GitHub Desktop 安装（Windows 读取注册表，macOS 扫描 .app bundle）
         try {
             auto install = platform::find_github_desktop();
@@ -895,15 +953,18 @@ int main(int argc, char* argv[])
                 spdlog::info("最后拼接完整目录: {}", Base.string());
 
 
-                if (!fs::exists(Base)) {
+                if (!exists_nothrow(Base)) {
                     spdlog::warn("{}最终获取到的目录不存在,请手动指定main.js所在的文件夹目录", install->source);
                     Base = LoopGetBasePath();
                 }
 
             }
         }
-        catch(const std::runtime_error& err) {
-            spdlog::error("runtime_error {} at line: {}", err.what(), __LINE__);
+        // 接 std::exception 而不是 std::runtime_error：这里调用的安装发现与
+        // LoopGetBasePath 会抛 filesystem_error / json 异常，窄catch等于没接，
+        // 异常逃逸出函数就是静默关窗（issue #55）。
+        catch(const std::exception& err) {
+            spdlog::error("未捕获异常 {} at line: {}", err.what(), __LINE__);
             PAUSE
             return 1;
         }
@@ -915,7 +976,8 @@ int main(int argc, char* argv[])
     {
         // 目录都不存在时无从判断权限（用户可能直接中断了目录询问），
         // 这种情况下不申请提权：没有写入目标，提权也没有意义
-        const bool base_usable = !Base.empty() && fs::is_directory(Base);
+        std::error_code base_ec;
+        const bool base_usable = !Base.empty() && fs::is_directory(Base, base_ec) && !base_ec;
         const bool targets_writable = base_usable && utils::is_dir_writable(Base);
         if(base_usable && elevate::should_request_elevation(_elevated_child, platform::is_elevated(), targets_writable)) {
             spdlog::warn("资源目录不可写, 当前权限不足以完成汉化: {}", Base.string());
@@ -930,7 +992,11 @@ int main(int argc, char* argv[])
                 spdlog::info("正在申请管理员权限(UAC), 请在弹窗中确认...");
                 auto exit_code = platform::relaunch_elevated(req);
                 if(exit_code) {
-                    // 提权后的子进程已完成全部工作，沿用它的退出码
+                    // 提权后的子进程已完成全部工作，沿用它的退出码。
+                    // 窗口属于父进程：这里零输出直接返回的话，子进程若提前退出，
+                    // 用户来不及看它的错误（issue #55）。
+                    spdlog::info("提权子进程已结束, 退出码: {}", *exit_code);
+                    PAUSE
                     return *exit_code;
                 }
                 spdlog::error("申请管理员权限失败, 将以当前权限继续, 汉化可能失败");
@@ -948,25 +1014,42 @@ int main(int argc, char* argv[])
 
     // 指定还原
     if(rollback) {
-        if(fs::exists(Base / mainjsbak)) {
+        // 还原本身是"尽力而为"，但失败必须反映到退出码：
+        // 脚本调用 --rollback 后要能发现"没还原成功"，否则会误以为已回到汉化前状态。
+        bool rollback_failed = false;
+
+        if(exists_nothrow(Base / mainjsbak)) {
             std::error_code rm_ec;
             fs::remove(Base / mainjs, rm_ec);
+            // 目标原本就不存在时 remove 也会置错(ENOENT)，那不算失败，交给下面的 copy 判定
+            if(rm_ec && exists_nothrow(Base / mainjs)) {
+                spdlog::error("{} 删除失败: {}", mainjs.string(), rm_ec.message());
+                rollback_failed = true;
+            }
             if(auto copy_ec = copy_file_overwrite(Base / mainjsbak, Base / mainjs)) {
                 spdlog::error("{} 还原失败: {}", mainjs.string(), copy_ec.message());
+                rollback_failed = true;
             }
             else {
                 spdlog::info("{} 还原完成", mainjs.string().c_str());
             }
         }
         else {
+            // 备份不在就是"没还原成"，日志已经写着"回滚失败"，退出码不能再报成功
             spdlog::warn("{} 回滚失败, {} 文件不存在", mainjs.string().c_str(), mainjsbak.string().c_str());
+            rollback_failed = true;
         }
 
-        if(fs::exists(Base / rendererjsbak)) {
+        if(exists_nothrow(Base / rendererjsbak)) {
             std::error_code rm_ec;
             fs::remove(Base / rendererjs, rm_ec);
+            if(rm_ec && exists_nothrow(Base / rendererjs)) {
+                spdlog::error("{} 删除失败: {}", rendererjs.string(), rm_ec.message());
+                rollback_failed = true;
+            }
             if(auto copy_ec = copy_file_overwrite(Base / rendererjsbak, Base / rendererjs)) {
                 spdlog::error("{} 还原失败: {}", rendererjs.string(), copy_ec.message());
+                rollback_failed = true;
             }
             else {
                 spdlog::info("{} 还原完成", rendererjs.string().c_str());
@@ -974,15 +1057,16 @@ int main(int argc, char* argv[])
         }
         else {
             spdlog::warn("{} 回滚失败, {} 文件不存在", rendererjs.string().c_str(), rendererjsbak.string().c_str());
+            rollback_failed = true;
         }
         PAUSE
-        return 0;
+        return rollback_failed ? 1 : 0;
     }
 
 
     // 如果没有js文件却有备份文件 则从备份恢复
-    if (!fs::exists(Base / mainjs)) {
-        if (!fs::exists(Base / mainjsbak)) {
+    if (!exists_nothrow(Base / mainjs)) {
+        if (!exists_nothrow(Base / mainjsbak)) {
             spdlog::warn("目录有误，找不到目录下的main.js. ");
             PAUSE
             return 1;
@@ -995,8 +1079,8 @@ int main(int argc, char* argv[])
         spdlog::warn("main.js 未找到, 但已从备份main.js.bak中还原");
     }
 
-    if (!fs::exists(Base / rendererjs)) {
-        if (!fs::exists(Base / rendererjsbak)) {
+    if (!exists_nothrow(Base / rendererjs)) {
+        if (!exists_nothrow(Base / rendererjsbak)) {
             spdlog::warn("目录有误，找不到目录下的renderer.js. ");
             PAUSE
             return 1;
@@ -1010,7 +1094,7 @@ int main(int argc, char* argv[])
     }
 
     // 仅在备份文件不存在时备份
-    if (!fs::exists(Base / "main.js.bak")) {
+    if (!exists_nothrow(Base / "main.js.bak")) {
         if(auto copy_ec = copy_file_overwrite(Base / "main.js", Base / "main.js.bak")) {
             spdlog::error("新建备份 main.js -> main.js.bak 失败: {}", copy_ec.message());
         }
@@ -1019,7 +1103,7 @@ int main(int argc, char* argv[])
         }
     }
 
-    if (!fs::exists(Base / "renderer.js.bak")) {
+    if (!exists_nothrow(Base / "renderer.js.bak")) {
         if(auto copy_ec = copy_file_overwrite(Base / "renderer.js", Base / "renderer.js.bak")) {
             spdlog::error("新建备份 renderer.js -> renderer.js.bak 失败: {}", copy_ec.message());
         }
@@ -1051,6 +1135,8 @@ int main(int argc, char* argv[])
                     std::string input;
                     std::cin >> input;
                     if(input != "f" && input != "F") {
+                        spdlog::warn("未输入 f, 本次不执行汉化.");
+                        PAUSE
                         return 1;
                     }
                 }
@@ -1133,20 +1219,44 @@ int main(int argc, char* argv[])
     return (ret_num > 255) ? 255 : ret_num;
 }
 
+// 进程真正的入口。
+// run_main 里仍有若干"没被局部 catch 包住"的抛异常点（文件系统、json、正则等），
+// 以前这些异常直接逃逸出 main → 进程静默终止，用户看不到任何原因（issue #55）。
+// 这里统一兜底：先装崩溃守卫（未处理异常/访问违例也能留下日志并停住窗口），
+// 再把逃逸的异常打印出来并暂停；固定用退出码 3 标识"程序级异常"，
+// 与 run_main 正常返回的逐项失败计数区分开。
+int main(int argc, char* argv[])
+{
+    platform::install_crash_guard();
+    try {
+        return run_main(argc, argv);
+    }
+    catch(const std::exception& e) {
+        spdlog::error("程序出现未捕获的异常: {} at line: {}", e.what(), __LINE__);
+        PAUSE
+        return 3;
+    }
+    catch(...) {
+        spdlog::error("程序出现未知异常 at line: {}", __LINE__);
+        PAUSE
+        return 3;
+    }
+}
+
 bool GetBasePath(std::string& out) {
     if(!std::getline(std::cin, out)) {
         // 标准输入已结束（管道/重定向），继续循环询问只会变成死循环
         return false;
     }
-    if (!fs::exists(out)) {
+    if (!exists_nothrow(out)) {
         spdlog::warn("你输入的目录不存在. ");
         return false;
     }
     fs::path base = out;
     fs::path mainjs = "main.js";
     fs::path mainjsbak = "main.js.bak";
-    if (!fs::exists(base / mainjs)) {
-        if (!fs::exists(base / mainjsbak)) {
+    if (!exists_nothrow(base / mainjs)) {
+        if (!exists_nothrow(base / mainjsbak)) {
             spdlog::warn("目录有误，找不到目录下的main.js. ");
             return false;
         }
@@ -1159,8 +1269,8 @@ bool GetBasePath(std::string& out) {
 
     fs::path rendererjs = "renderer.js";
     fs::path rendererjsbak = "renderer.js.bak";
-    if (!fs::exists(base / rendererjs)) {
-        if (!fs::exists(base / rendererjsbak)) {
+    if (!exists_nothrow(base / rendererjs)) {
+        if (!exists_nothrow(base / rendererjsbak)) {
             spdlog::warn("目录有误，找不到目录下的renderer.js. ");
             return false;
         }

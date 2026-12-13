@@ -76,8 +76,20 @@ namespace platform {
     // 清空控制台屏幕（等价于 Windows 下的 cls）
     void clear_screen();
 
-    // 阻塞等待用户按下任意键（等价于 Windows 下的 pause）
+    // 阻塞等待用户按下任意键（等价于 Windows 下的 pause）。
+    // 读键前先丢弃此前积压的按键事件：一次运行有两处暂停，中间隔着几十秒的静默替换，
+    // 用户在第一次暂停期间的按键（键盘自动重复会产生多条记录）会让第二次暂停以 0 毫秒
+    // 返回，错误信息刚出现窗口就关了（issue #55）。
+    // 完全没有可交互输入（纯管道 / CI / 服务）时立即返回，绝不阻塞。
     void pause_any_key();
+
+    // 安装"致命异常兜底"：让未处理的异常不再静默关窗。
+    // MSVC 默认 /EHsc，访问违例等 SEH 异常不会被主程序的 catch(...) 接住；
+    // std::terminate 同样直接终止进程 —— 用户看到的都是"输出戛然而止 + 窗口秒关"。
+    // 装上后：先裸写异常码/地址与含义（不经 spdlog/堆），再 pause_any_key() 让用户看清。
+    // 幂等，重复调用只生效一次；应在 main 的第一件事调用（早于控制台接管），
+    // 输出走 CONOUT$/GetStdHandle，不依赖标准流是否已重绑。
+    void install_crash_guard();
 
     // 检测当前 Shift 键是否处于按下状态（用于启动时进入开发者选项）
     bool is_shift_pressed();
