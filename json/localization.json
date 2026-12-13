@@ -1208,6 +1208,8 @@
 		["\"Retry rollback\":\"Retry refresh\"","\"重试回滚\":\"重试刷新\""],
 		["settling\\},\"Dismiss\"","settling},\"忽略\""],
 		["onErrorDetails\\},\"Details\"","onErrorDetails},\"详情\""],
+		["title:\"Local commit run\"","title:\"本地提交流程\""],
+		["description:\"Finish or cancel before syncing\"","description:\"同步前请完成或取消当前操作\""],
 		["\"\"","\"\""]
 	],
 	"renderer_dev": [
