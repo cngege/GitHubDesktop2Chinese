@@ -1,29 +1,53 @@
 ﻿# GitHubDesktop2Chinese
 
-![GitHub Actions](https://img.shields.io/github/actions/workflow/status/cngege/GitHubDesktop2Chinese/build.yml)
-![GitHub Actions](https://img.shields.io/github/actions/workflow/status/cngege/GitHubDesktop2Chinese/check.yml?label=json检查)
+自动替换 GitHub Desktop 中文本为目标语言（中文）的程序，对频繁更新的版本兼容性较高，维护成本很低。
+
+![Build](https://img.shields.io/github/actions/workflow/status/cngege/GitHubDesktop2Chinese/build.yml?label=build)
+![映射检查](https://img.shields.io/github/actions/workflow/status/cngege/GitHubDesktop2Chinese/check.yml?label=映射检查)
 ![GitHub Release](https://img.shields.io/github/v/release/cngege/GitHubDesktop2Chinese)
-![GitHub Release](https://img.shields.io/badge/Cpp-json-blue?logo=cplusplus)
+![C++ / JSON](https://img.shields.io/badge/Cpp-json-blue?logo=cplusplus)
 ![GitHub License](https://img.shields.io/github/license/cngege/GitHubDesktop2Chinese)
 
+## 目录
 
+- [这是什么](#这是什么)
+- [怎么使用它](#怎么使用它)
+  - [命令行参数](#命令行参数)
+  - [管理员权限（Windows 自动提权）](#管理员权限windows-自动提权)
+  - [macOS 使用说明](#macos-使用说明)
+  - [Linux 使用说明](#linux-使用说明)
+  - [使用环境变量开启 GitHub Desktop 预览版选项](#使用环境变量开启-github-desktop-预览版选项)
+- [其他](#其他)
+- [我怎么帮助完成汉化或者后续更新时如何补充汉化](#我怎么帮助完成汉化或者后续更新时如何补充汉化)
+  - [映射文件：localization.json](#映射文件localizationjson)
+  - [minifier 敏感条目维护说明](#minifier-敏感条目维护说明)
+- [怎么编译源代码](#怎么编译源代码)
+- [项目目录结构](#项目目录结构)
+- [维护者文档](#维护者文档)
+- [第三方库](#第三方库)
+- [已完成的功能](#已完成的功能)
+- [星标(收藏)历史](#星标收藏历史)
+- [感谢大家的群策群力](#感谢大家的群策群力)
 
-## 🥮这是什么
+## 这是什么
 
-> 这是一个自动替换GithubDesktop中文本为目标语言文本的程序，  
-  优点是对GithubDesktop频繁更新的版本变化兼容性比较高。  
-  即便只有那么一两条失去了翻译，也只需要手动再修改添加一下即可，  
-  项目维护成本很低  
+> 这是一个自动替换 GithubDesktop 中文本为目标语言文本的程序，
+> 优点是对 GithubDesktop 频繁更新的版本变化兼容性比较高。
+> 即便只有那么一两条失去了翻译，也只需要手动再修改添加一下即可，
+> 项目维护成本很低
 
-## 🎯怎么使用它
+![展示图](https://github.com/lkyero/GitHubDesktop_zh/assets/28597788/3023d028-8f63-4919-8900-ab3e953a1f76)
 
-[🎀GOTO BiliBili Video🎀](https://www.bilibili.com/video/BV17HpSeHEaC/)
+## 怎么使用它
 
-> 第一种方法: 下载或自行构建 GitHubDesktop2Chinese.exe 双击运行, 自动联网获取最新localization.json完成汉化  
-  第二种方法: 下载或自行构建 GitHubDesktop2Chinese.exe  和 localization.json  放在同一个文件夹。运行程序即可  
-  GitHubDesktop每次版本更新都需要运行一次此程序才能完成汉化
+[GOTO BiliBili Video](https://www.bilibili.com/video/BV17HpSeHEaC/)
 
-### ⌨️ 命令行参数
+> 第一种方法: 下载或自行构建 GitHubDesktop2Chinese.exe 双击运行, 自动联网获取最新 localization.json 完成汉化  
+> 第二种方法: 下载或自行构建 GitHubDesktop2Chinese.exe 和 localization.json 放在同一个文件夹。运行程序即可  
+> macOS / Linux 用户下载对应架构的二进制，先 `chmod +x` 再运行（见下方平台说明）  
+> GitHubDesktop 每次版本更新都需要运行一次此程序才能完成汉化
+
+### 命令行参数
 
 | 参数 | 说明 |
 | --- | --- |
@@ -39,7 +63,10 @@
 > 代价：链路上的中间人可以替换传输内容。自更新下载的文件仍会做 SHA-256 摘要校验，可挡住损坏或截断的文件，
 > 但挡不住在传输链路上被同步替换的二进制与摘要。
 
-### 🔐 管理员权限（Windows 自动提权）
+### 管理员权限（Windows 自动提权）
+
+<details>
+<summary>点击展开提权机制说明</summary>
 
 > Windows 下程序会**自动申请管理员权限**：当 GitHub Desktop 的资源目录不可写时，
 > 程序会弹出 UAC 确认框，并以管理员身份重新启动自身继续完成汉化。
@@ -54,7 +81,9 @@
 - **macOS / Linux**：没有 UAC 等价物（`sudo` 需要交互输入密码），程序无法自动提权；
   资源目录不可写时会提示改用 `sudo` 运行。
 
-### 🍏 macOS 使用说明
+</details>
+
+### macOS 使用说明
 
 > macOS 版与 Windows 版功能一致（自动发现 GitHub Desktop、汉化、备份、回滚、开发者选项、失效检测、自动更新）。
 
@@ -71,7 +100,7 @@
 - **移除汉化**：执行 `./GitHubDesktop2Chinese_macos_arm64 --rollback` 即可从备份还原汉化前的文件。
 - **代理**：自动读取 `HTTPS_PROXY`/`https_proxy` 环境变量与系统代理（解析 `scutil --proxy`）。
 
-### 🐧 Linux 使用说明
+### Linux 使用说明
 
 > **重要前提**：GitHub Desktop **没有官方 Linux 版本**。Linux 上使用的是社区分支 [shiftkey/desktop](https://github.com/shiftkey/desktop)（提供 deb/rpm/AppImage/Flatpak/AUR 安装包）。本程序支持该分支汉化。
 
@@ -97,11 +126,123 @@
 - **移除汉化**：执行 `./GitHubDesktop2Chinese_linux_x64 --rollback` 从备份还原。
 - **代理**：自动读取 `HTTPS_PROXY`/`https_proxy` 环境变量与 GNOME 系统代理（解析 `gsettings`）。
 
-## 🎏怎么编译源代码
+### 使用环境变量开启 GitHub Desktop 预览版选项
+
+> 内部脚本预览版判断机制  
+```javascript
+	const nn = !1;
+	function rn() {
+		return !nn && "1" === process.env.GITHUB_DESKTOP_PREVIEW_FEATURES
+	}
+	// rn() 返回true时，开启预览版机制
+```
+
+ - **设置环境变量开启预览版选项**  
+
+```cmd
+ > set GITHUB_DESKTOP_PREVIEW_FEATURES=1
+ > "GitHub Desktop.lnk"
+```
+ - **加载器不再提供「按提示自动开启预览版功能」**：旧映射文件里的 `select` 规则会改写
+   `GITHUB_DESKTOP_PREVIEW_FEATURES` 并强制置真，GitHub Desktop 3.6.10 起会暴露未完成的
+   `open-in-copilot-app` 等菜单项，renderer 在 `fatal-error.ts` 遇到未知菜单 id 直接崩溃。
+   loader 现无条件跳过这类规则（与 `enable` 值、映射文件版本、资源文件是否匹配关键字都无关），
+   因此手动把 `enable` 改回 `true` 或使用很老的本地 `localization.json` 也不会写入；
+   `--rollback` 还原后重新汉化同样不会重新注入。
+ - 上面的**环境变量方式属于用户主动设置，loader 无法干预**；在 3.6.10 上同样可能触发
+   上述崩溃，不建议开启。
+
+## 其他
+
+> 如果报错提示找不到openssl 的dll文件，请更新到[最新版](https://github.com/cngege/GitHubDesktop2Chinese/releases)  
+> 如果你有任何建议可以提issues.
+
+> [!tip]
+> 如果打开 GitHubDesktop2Chinese.exe 时程序不运行或一闪而过， 或发现缺失 `MSVCP140_ATOMIC_WAIT.dll`，可以尝试下载微软运行库 [Microsoft Visual C++ Redistributable 14.42.34433.0](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)。  
+> 找到 `最新的 Microsoft Visual C++ 可再发行程序包版本`，选择与你相应的操作系统的版本进行下载（比如64位的电脑选择 `vc_redist.x64.exe`，32位的电脑选择 `vc_redist.x86.exe`），安装即可。  
+> 如果安装了最新 VC++ 运行库依旧无法运行，请检查程序所在目录下是否残留 MSVCP140.dll、VCRUNTIME140.dll 等文件，如有请删除。
+
+> macOS 首次运行被拦截见[macOS 使用说明](#macos-使用说明)；预览版选项导致的崩溃见[预览版选项](#使用环境变量开启-github-desktop-预览版选项)。
+
+## 我怎么帮助完成汉化或者后续更新时如何补充汉化
+
+> 只需要克隆仓库，阅读 `json/localization_notes.md`，注意一些编写时的事项, 然后在 `json/localization.json` 文件中参照已经写过的格式补充要汉化的条目即可。  
+> 将此文件放在程序目录下,确保程序可以读取运行 然后提交PR  
+> 如果你写了部分翻译条目，可以先将其放在 `main_dev` 或者 `renderer_dev` 条目中, 然后按下 `shift` 运行软件, 开启 `仅替换指定映射项，以优化汉化作者替换时间` 进行汉化测试  
+  完成之后, 将对应条目移动到 `main` 或 `renderer` 数组最后, 提交PR
+
+### 映射文件：localization.json
+
+> 此文件存储所有 GitHubDesktop 中英文文本到本地化(中文)文本之间的映射，  
+> 使用正则匹配的方式 将包含英文字符串的文本替换为包含中文字符串的文本。  
+> 项目更新主要更新此文件。
+
+- 路径: [项目目录]/json/localization.json
+- 主节点 - version(int): 此json文件的版本,此值仅会因未来格式更新而更新
+- 主节点 - minversion(string): 需要最低的加载器版本
+- 主节点 - tip(array[string]): 用于在加载器中显示的通知信息
+- 主节点 - select(JSON): 本地化时提示进行选择性修改
+  - array[]
+    - replaceFile(string): 进行替换的文件
+    - tooltip(string): 提示信息
+    - enable(bool)：此条是否启用
+    - replace(array[]): 二维数组, 用户启用时的替换项
+- 主节点 - main(array): 存储用于替换 GitHubDesktop 的 main.js 的映射
+- 主节点 - main_dev(array): 存储用于替换 GitHubDesktop 的 main.js 的映射,区别于开发时快速替换
+- 主节点 - renderer(array): 存储用于替换 GitHubDesktop 的 renderer.js 的映射
+- 主节点 - renderer_dev(array): 存储用于替换 GitHubDesktop 的 renderer.js 的映射,区别于开发时快速替换
+
+> 每条规则形如 `[匹配正则, 替换文本]`，还可以带两个可选项：
+> 第 3 项是「关键字定位串」（用它捕获的内容填充替换串里的 `#{n}` 占位符），
+> 第 4 项是「平台限定」（`"windows"` / `"macos"` / `"linux"`，可用逗号分隔多个）。
+> 同一段文案在 Windows 与 macOS 上措辞不同（如 `File > Options.` 与 `GitHub Desktop > Settings.`），
+> 用平台限定写两条即可；非当前平台的规则不会被替换，也不会被算成失效项。
+> 详见 [json/localization_notes.md](json/localization_notes.md)。
+
+### minifier 敏感条目维护说明
+
+> GitHub Desktop 的 `main.js`/`renderer.js` 是**压缩后**的产物，变量名由压缩器分配（如 `Ae`、`xe`、`EH`、`ZB`），
+> 且不同版本/不同打包轮次可能采用**不同的压缩形态**。这是大部分"失效项"的根源，编写正则时务必注意。
+
+#### 两种 createElement 形态
+
+同一份 `renderer.js` 里常常同时存在两种写法：
+- `Ae.createElement(...)` —— 无调用括号的别名（多数）
+- `xe().createElement(...)` —— 带调用括号（少数）
+
+**不要**写死成 `(.)\(\)\.createElement`（只能匹配带括号形态），也**不要**写死成 `Ae\.createElement`（升级后别名一变就失效）。  
+应使用同时兼容两者的写法：
+
+```
+([A-Za-z$_][\w$]*(?:\(\))?)?\.createElement
+```
+
+#### 捕获组与替换串回填必须配套
+
+- 正则里的占位符请使用**捕获组** `(...)` 而非非捕获组 `(?:...)`，否则其后的 `$N` 编号会错位，回填出类似 `strong().createElement(...)` 的**非法代码**（程序运行时报错）。
+- 替换串中若引用别名，写 `$1.createElement` 即可（捕获组已含可选括号）；匹配到 `Ae` 回填 `Ae.createElement`，匹配到 `xe()` 回填 `xe().createElement`，两种都合法。
+- 优先用**固定文案做锚点**（如 `createElement("strong"`、`"Pull requests targeting "`），少用 `(.)/(..)` 这类单字符占位符，可显著降低升级失效概率。
+
+#### 改完如何自查（不用等 CI）
+
+CI（`check.yml`）会用 `--invalidcheck` 对 `json/localization.json` 全量校验，有任何失效项即挂；  
+此外 CI 还会跑 `tests/check_localization.js` 做同语义复核，在日志里直接列出每一条失效项。
+
+本地自查方式：下载对应版本的 `-x64-full.nupkg`，解压取 `lib/net45/resources/app/` 下的 `main.js`/`renderer.js`，然后运行：
+
+```bash
+node tests/check_localization.js json/localization.json <解压出的 app 目录>
+```
+
+输出 `失效项总数: 0` 即通过；否则会逐条列出失效正则，按上面的规则修正即可。
+需要同时校验开发映射（`main_dev` / `renderer_dev`）时在命令末尾加 `--dev`；CI 默认只校验正式映射。
+
+## 怎么编译源代码
 
 > 下载克隆项目 本地使用VS2022 使用CMAKE打开（直接用vs2022打开项目文件夹），即可构建
 
-### Windows 构建踩坑：STL1001（编译器与头文件来自不同版本）
+<details>
+<summary>点击展开 Windows 构建踩坑：STL1001（编译器与头文件来自不同版本）</summary>
 
 本机装了多个 MSVC 工具集时，CMake 缓存里的编译器路径可能与 `INCLUDE` 里的头文件来自不同版本，
 编译会报 `error C2338: static_assert failed: 'error STL1001: Unexpected compiler version ...'`：
@@ -131,6 +272,8 @@ C:\...\VC\Tools\MSVC\14.51.36231\include\yvals_core.h      <- 头文件（新）
   ```
 
 > 根本原因是 CMake 把 `cl.exe` 的绝对路径写进了缓存；VS 升级后工具集目录变了，缓存不会自动跟着变。
+
+</details>
 
 ### macOS 构建说明
 
@@ -175,7 +318,7 @@ cmake --build build
 - 构建产物为无后缀的可执行文件 `GitHubDesktop2Chinese`，可自行重命名（如加 `_linux_x64` 后缀）。
 - 架构由 `CMAKE_SYSTEM_PROCESSOR` 自动识别（x86_64 / aarch64）。
 
-## 📁项目目录结构
+## 项目目录结构
 
 > 目录按「入口 / 平台抽象 / 第三方头文件 / 映射数据 / 测试 / 发布产物 / CI」分层。
 > 所有路径都被 CMake、CI 工作流或本文档引用，移动/重命名时须同步更新这些引用。
@@ -191,205 +334,19 @@ cmake --build build
 | `dist/` | 随仓库发布的 6 个平台二进制：Windows x64 / x86、Linux x64 / arm64、macOS x64 / arm64 |
 | `.github/workflows/` | `build.yml`（打 tag 构建全平台并发布）、`check.yml`（PR 与映射变更校验）、`build-unix.yml`（手动触发，交叉验证 Linux/macOS 构建） |
 | `CMakeLists.txt`、`CMakePresets.json` | 构建定义与 Windows/macOS/Linux 预设 |
-| `README.md`、`ReleaseBody.md`、`LICENSE.txt` | 使用文档、Release 说明、许可证 |
+| `README.md`、`docs/RELEASING.md`、`ReleaseBody.md`、`LICENSE.txt` | 使用文档、发布流程、Release 说明、许可证 |
 
 > **CI 工作流里的第三方 action 已固定到完整 commit SHA**（形如 `owner/repo@<40 位 SHA>  # v1.2.3`），
 > 避免可变 tag 被篡改后自动执行恶意代码。升级某个 action 时需同时更新 SHA 与后面的版本注释：
 > 用 `git ls-remote https://github.com/<owner>/<repo>.git refs/tags/<tag>` 取该 tag 指向的 commit，
 > 再用 GitHub API `/repos/<owner>/<repo>/commits/<sha>` 确认其 `object.type` 为 `commit`。
 
-## 👕我怎么帮助完成汉化或者后续更新时如何补充汉化
+## 维护者文档
 
-> 只需要克隆仓库，阅读`json/localization_notes.md`，注意一些编写时的事项, 然后在`json/localization.json` 文件中参照已经写过的格式补充要汉化的条目即可。
-> 将此文件放在程序目录下,确保程序可以读取运行 然后提交PR
-> 如果你写了部分翻译条目，可以先将其放在`main_dev`或者`renderer_dev`条目中, 然后按下`shift`运行软件,开启 `仅替换指定映射项，以优化汉化作者替换时间` 进行汉化测试
-  完成之后, 将对应条目移动到`main` 或 `renderer` 数组最后, 提交PR
+- [发布流程（Release）](docs/RELEASING.md)：打 tag 触发 CI、产物清单、本机构建、版本号约定与发布后校验。
 
-## 🍬映射文件：localization.json
-> 此文件存储所有GitHubDesktop中英文文本到本地化(中文)文本之间的映射，  
-  使用正则匹配的方式 将包含英文字符串的文本替换为包含中文字符串的文本。  
-  项目更新主要更新此文件。
-
-- 路径: [项目目录]/json/localization.json
-- 主节点 - version(int): 此json文件的版本,此值仅会因未来格式更新而更新
-- 主节点 - minversion(string): 需要最低的加载器版本
-- 主节点 - tip(array[string]): 用于在加载器中显示的通知信息
-- 主节点 - select(JSON): 本地化时提示进行选择性修改
-  - array[]
-    - replaceFile(string): 进行替换的文件
-    - tooltip(string): 提示信息
-    - enable(bool)：此条是否启用
-    - replace(array[]): 二维数组, 用户启用时的替换项
-- 主节点 - main(array): 存储用于替换GitHubDesktop的main.js的映射
-- 主节点 - main_dev(array): 存储用于替换GitHubDesktop的main.js的映射,区别于开发时快速替换
-- 主节点 - renderer(array): 存储用于替换GitHubDesktop的renderer.js的映射
-- 主节点 - renderer_dev(array): 存储用于替换GitHubDesktop的renderer.js的映射,区别于开发时快速替换
-
-> 每条规则形如 `[匹配正则, 替换文本]`，还可以带两个可选项：
-> 第 3 项是「关键字定位串」（用它捕获的内容填充替换串里的 `#{n}` 占位符），
-> 第 4 项是「平台限定」（`"windows"` / `"macos"` / `"linux"`，可用逗号分隔多个）。
-> 同一段文案在 Windows 与 macOS 上措辞不同（如 `File > Options.` 与 `GitHub Desktop > Settings.`），
-> 用平台限定写两条即可；非当前平台的规则不会被替换，也不会被算成失效项。
-> 详见 [json/localization_notes.md](json/localization_notes.md)。
-
-## ⚠️minifier 敏感条目维护说明
-> GitHub Desktop 的 `main.js`/`renderer.js` 是**压缩后**的产物，变量名由压缩器分配（如 `Ae`、`xe`、`EH`、`ZB`），  
-  且不同版本/不同打包轮次可能采用**不同的压缩形态**。这是大部分"失效项"的根源，编写正则时务必注意。
-
-### 两种 createElement 形态
-同一份 `renderer.js` 里常常同时存在两种写法：
-- `Ae.createElement(...)` —— 无调用括号的别名（多数）
-- `xe().createElement(...)` —— 带调用括号（少数）
-
-**不要**写死成 `(.)\(\)\.createElement`（只能匹配带括号形态），也**不要**写死成 `Ae\.createElement`（升级后别名一变就失效）。  
-应使用同时兼容两者的写法：
-
-```
-([A-Za-z$_][\w$]*(?:\(\))?)?\.createElement
-```
-
-### 捕获组与替换串回填必须配套
-- 正则里的占位符请使用**捕获组** `(...)` 而非非捕获组 `(?:...)`，否则其后的 `$N` 编号会错位，回填出类似 `strong().createElement(...)` 的**非法代码**（程序运行时报错）。
-- 替换串中若引用别名，写 `$1.createElement` 即可（捕获组已含可选括号）；匹配到 `Ae` 回填 `Ae.createElement`，匹配到 `xe()` 回填 `xe().createElement`，两种都合法。
-- 优先用**固定文案做锚点**（如 `createElement("strong"`、`"Pull requests targeting "`），少用 `(.)/(..)` 这类单字符占位符，可显著降低升级失效概率。
-
-### 改完如何自查（不用等 CI）
-CI（`check.yml`）会用 `--invalidcheck` 对 `json/localization.json` 全量校验，有任何失效项即挂；  
-此外 CI 还会跑 `tests/check_localization.js` 做同语义复核，在日志里直接列出每一条失效项。  
-
-本地自查方式：下载对应版本的 `-x64-full.nupkg`，解压取 `lib/net45/resources/app/` 下的 `main.js`/`renderer.js`，然后运行：
-
-```bash
-node tests/check_localization.js json/localization.json <解压出的 app 目录>
-```
-
-输出 `失效项总数: 0` 即通过；否则会逐条列出失效正则，按上面的规则修正即可。
-需要同时校验开发映射（`main_dev` / `renderer_dev`）时在命令末尾加 `--dev`；CI 默认只校验正式映射。
-
-
-## 使用环境变量开启GitHubDesktop预览版选项
-> 内部脚本预览版判断机制  
-```javascript
-	const nn = !1;
-	function rn() {
-		return !nn && "1" === process.env.GITHUB_DESKTOP_PREVIEW_FEATURES
-	}
-	// rn() 返回true时，开启预览版机制
-```
-
- - **设置环境变量开启预览版选项**  
-
-```cmd
- > set GITHUB_DESKTOP_PREVIEW_FEATURES=1
- > "GitHub Desktop.lnk"
-```
- - **加载器不再提供「按提示自动开启预览版功能」**：旧映射文件里的 `select` 规则会改写
-   `GITHUB_DESKTOP_PREVIEW_FEATURES` 并强制置真，GitHub Desktop 3.6.10 起会暴露未完成的
-   `open-in-copilot-app` 等菜单项，renderer 在 `fatal-error.ts` 遇到未知菜单 id 直接崩溃。
-   loader 现无条件跳过这类规则（与 `enable` 值、映射文件版本、资源文件是否匹配关键字都无关），
-   因此手动把 `enable` 改回 `true` 或使用很老的本地 `localization.json` 也不会写入；
-   `--rollback` 还原后重新汉化同样不会重新注入。
- - 上面的**环境变量方式属于用户主动设置，loader 无法干预**；在 3.6.10 上同样可能触发
-   上述崩溃，不建议开启。
-
-
-## 🚀发布流程（Release）
-
-> 本项目通过 **打 tag 触发 `build.yml`** 自动构建全部平台并发布 GitHub Release；Windows 产物也可在本机用 MSVC 直接构建交付。  
-> 发布前请先确认 `check.yml`（含 `--invalidcheck` 与 `tests/check_localization.js`）全部通过，避免发布失效映射。
-
-### 产物清单
-
-| 产物文件 | 平台 | 构建方式 |
-| --- | --- | --- |
-| `GitHubDesktop2Chinese.exe` | Windows x64 | `build.yml` 的 `build` 任务，或本机 MSVC |
-| `GitHubDesktop2Chinese_x86.exe` | Windows x86 | 同上（`-A Win32`） |
-| `GitHubDesktop2Chinese_macos_arm64` | macOS Apple Silicon | `build.yml` 的 `build-macos`（macos-latest 原生构建） |
-| `GitHubDesktop2Chinese_macos_x64` | macOS Intel | `build.yml` 的 `build-macos`（macos-latest 上交叉编译，见下文说明） |
-| `GitHubDesktop2Chinese_linux_x64` | Linux x86_64 | `build.yml` 的 `build-linux`（ubuntu-latest） |
-| `GitHubDesktop2Chinese_linux_arm64` | Linux AArch64 | `build.yml` 的 `build-linux`（ubuntu-24.04-arm 原生构建） |
-| `json/localization.json` | 映射文件 | 随 Release 一并发布 |
-
-### 方式一：打 tag 触发 CI（推荐，出全平台）
-
-```bash
-# 1. 确认工作区干净且 check 已通过
-git status --short
-
-# 2. 打上版本 tag（build.yml 只在 push tag 时触发发布）
-git tag v1.3.0
-git push origin v1.3.0
-```
-
-CI 流程（`build.yml`）会依次完成：
-1. **Windows**：CMake 构建 x64 与 x86（`-A x64` / `-A Win32`），产物重命名 `GitHubDesktop2Chinese_x86.exe`
-2. **macOS**：`macos-latest`（Apple Silicon）原生构建 arm64；x64 通过
-   `CMAKE_OSX_ARCHITECTURES=x86_64` 在同一 runner 上交叉编译（Intel 版 OpenSSL 3.0.22
-   亦从源码交叉编译，因 runner 镜像无 Intel Homebrew 前缀）。跑 `platform_logic_tests`
-   （仅原生构建，交叉编译产物无法在本机执行），按架构加 `_macos_arm64` / `_macos_x64` 后缀
-3. **Linux**：矩阵 `ubuntu-latest`（x64）/ `ubuntu-24.04-arm`（arm64）+ 系统 `libssl-dev` 构建，跑 `platform_logic_tests`，分别加 `_linux_x64` / `_linux_arm64` 后缀
-4. **发布**：`publish_release` 任务汇总全部产物 + `json/localization.json`，用 `ReleaseBody.md` 作为 Release 说明创建 GitHub Release（tag 含 `beta` 时自动标记为预发布）
-
-> [!note]
-> tag 名含 `beta` 时 Release 会自动标记为预发布（`isPrerelease`）。
-
-### 方式二：本机构建 Windows 产物（MSVC，无 CMake）
-
-本机没有 cmake/ninja 时，可直接用 VS 自带的 `cl.exe` 复刻 `CMakeLists.txt` 的参数构建：
-
-```bash
-# 前置：CLI11 单头文件与 openssl 预编译库（放到临时目录）
-curl -L -o CLI/CLI.hpp https://github.com/CLIUtils/CLI11/releases/download/v2.4.1/CLI11.hpp
-# Windows 预编译库来自 cngege.github.io 的 v0.1-beta.1 release：
-#   x64:  libssl.lib / libcrypto.lib
-#   x86:  libssl_x86.lib / libcrypto_x86.lib
-
-# x64
-cl.exe -nologo -std:c++20 -EHsc -O2 -utf-8 "-DFILEVERSION=\"1.3.0\"" \
-  -I. -ICLI -IUtils -Iinclude \
-  GitHubDesktop2Chinese.cpp libssl.lib libcrypto.lib -Fe:GitHubDesktop2Chinese_x64.exe
-
-# x86（用 Hostx64/x86 交叉编译）
-cl.exe -nologo -std:c++20 -EHsc -O2 -utf-8 "-DFILEVERSION=\"1.3.0\"" \
-  -I. -ICLI -IUtils -Iinclude \
-  GitHubDesktop2Chinese.cpp libssl_x86.lib libcrypto_x86.lib -Fe:GitHubDesktop2Chinese_x86.exe
-```
-
-需要在 VS 开发者命令行中执行：用 VS 自带的 `vcvarsall.bat x64` / `vcvarsall.bat x86`
-初始化对应架构的 `INCLUDE`/`LIB`/`PATH`（x86 走 Hostx64/x86 交叉编译器）。
-若已装 CMake + Ninja，更推荐直接使用 `CMakePresets.json` 的 `x64-release` / `x86-release` 预设构建。
-
-### 版本号约定
-
-- 源码默认 `FILE_VERSION` 为 `0.0.0-Dev.0`，发布时通过 CMake 参数 `-DFILE_VERSION=<tag>` 注入（CI 已自动从 tag 名读取）
-- 程序运行时会打印 `程序架构 / 版本`（`GitHubDesktop2Chinese.cpp:210`），版本号错会导致 json 的 `minversion` 校验告警
-- Release 说明维护在 `ReleaseBody.md`，发布前更新对应版本的更新日志
-- 版本分级（`X.Y.Z`），按**变更性质与兼容性影响**判定，不以时间间隔或提交数量为依据：
-  - `X`（MAJOR）：移除或改变现有命令行参数、映射文件结构不兼容、导致旧版本无法继续使用
-  - `Y`（MINOR）：新增运行平台 / 发布产物、新增命令行参数、默认安全行为收紧等向后兼容的功能扩展
-  - `Z`（PATCH）：问题修复、翻译映射数据更新、文档与 CI 维护
-  - 例外：默认安全行为**放宽**（如关闭 HTTPS 证书校验）属于行为变更，按 `Y` 发布并在 Release 说明中显著标注
-- 映射文件的 `version` 仅作格式标记，加载器只读取 `minversion` / `select` / `tip`；新增字段若不影响旧加载器解析，无需提高 `minversion`
-- tag 名含 `beta` 时由 `build.yml` 自动标记为预发布
-
-### 发布后的校验
-
-- 从 Release 下载对应平台产物，运行 `--version` 类命令或直接双击运行确认架构与版本号正确
-- 用 `tests/check_localization.js` 对 Release 附带的 `localization.json` 做一次失效项复核
-- Windows 若提示缺失 `MSVCP140_ATOMIC_WAIT.dll`，安装 [VC++ 运行库](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)（见上方“其他”一节）
-
-## 🧭其他
-
-> 如果报错提示找不到openssl 的dll文件，请更新到[最新版](https://github.com/cngege/GitHubDesktop2Chinese/releases)   
-  如果你有任何建议可以提issues.
-
-> [!tip]
-> 如果打开 GitHubDesktop2Chinese.exe 时程序不运行或一闪而过， 或发现缺失 `MSVCP140_ATOMIC_WAIT.dll`，可以尝试下载微软运行库 [Microsoft Visual C++ Redistributable 14.42.34433.0](https://learn.microsoft.com/zh-cn/cpp/windows/latest-supported-vc-redist?view=msvc-170)。  
-> 找到 `最新的 Microsoft Visual C++ 可再发行程序包版本`，选择与你相应的操作系统的版本进行下载（比如64位的电脑选择 `vc_redist.x64.exe	`，32位的电脑选择 `vc_redist.x86.exe`），安装即可。  
-> 如果安装了最新 VC++ 运行库依旧无法运行，请检查程序所在目录下是否残留 MSVCP140.dll、VCRUNTIME140.dll 等文件，如有请删除。
-
-## 🍬第三方库  
-**感谢以下诸位提供的优质的开源项目**  
+## 第三方库  
+感谢以下诸位提供的优质的开源项目  
 
 - CLI: https://github.com/CLIUtils/CLI11  
 - HttpLib: https://github.com/yhirose/cpp-httplib  
@@ -397,32 +354,35 @@ cl.exe -nologo -std:c++20 -EHsc -O2 -utf-8 "-DFILEVERSION=\"1.3.0\"" \
 - spdlog: https://github.com/gabime/spdlog  
 - WinReg: https://github.com/GiovanniDicanio/WinReg  
 
-## 🎋TODO  
- - [x] json文件格式修改,用于标识文件版本、最低支持加载器（GitHubDesktop2Chinese.exe）的版本
- - [x] 加载器加入程序版本宏定义
- - [x] 加载器支持替换映射的第三个参数,即查找参数,将第三个参数（如果有）进行全局正则查找,  
-       将匹配到的结果在第二个参数中进行特殊字符的替换，替换标记为`#{number}`
- - [x] 加载器检查json文件所需最低版本是否满足需求,如果不满足且定义了`--nopause`则提示后退出,
-       否则提示后询问是否强制替换
- - [x] 加载器在没有定义`--nopause`的情况下,在替换之前进行一次暂停,以便用户自行确认信息后是否往下执行
- - [x] 加载器自动检测更新，用户可以选择一键自动更新
- - [x] 提示确认后自动更新
- - [x] JSON文件附加描述文本，在加载器中显示
- - [x] 加载器显示所有项目参与者并在汉化后显示
- - [x] 汉化异常后恢复汉化前文件
- - [x] 改动json格式允许进行提示后选择性汉化
- - [x] 在映射文件中添加转为预览版
- - [x] 支持使用系统http代理,包括环境变量和读系统代理注册表
- - [x] 下载更新的断点续传功能
- - [x] 读取GitHub Desktop的最新版和本地版本比较，如果有新版，则用其他颜色给出提示
-
-## 🍬星标(收藏)历史
-![Star History Chart](https://star-history.dera.page/svg?repos=cngege/GitHubDesktop2Chinese&type=Date)
-
-## 🏘️感谢大家的群策群力  
-![Contributors](https://contrib.rocks/image?repo=cngege/GitHubDesktop2Chinese)
+## 已完成的功能
 
 <details>
-    <summary>点击展开示例图片</summary>
-<img src="https://github.com/lkyero/GitHubDesktop_zh/assets/28597788/3023d028-8f63-4919-8900-ab3e953a1f76" alt="展示图" />
+<summary>点击展开历史记录</summary>
+
+- [x] json文件格式修改,用于标识文件版本、最低支持加载器（GitHubDesktop2Chinese.exe）的版本
+- [x] 加载器加入程序版本宏定义
+- [x] 加载器支持替换映射的第三个参数,即查找参数,将第三个参数（如果有）进行全局正则查找,
+      将匹配到的结果在第二个参数中进行特殊字符的替换，替换标记为 `#{number}`
+- [x] 加载器检查json文件所需最低版本是否满足需求,如果不满足且定义了 `--nopause` 则提示后退出,
+      否则提示后询问是否强制替换
+- [x] 加载器在没有定义 `--nopause` 的情况下,在替换之前进行一次暂停,以便用户自行确认信息后是否往下执行
+- [x] 加载器自动检测更新，用户可以选择一键自动更新
+- [x] 提示确认后自动更新
+- [x] JSON文件附加描述文本，在加载器中显示
+- [x] 加载器显示所有项目参与者并在汉化后显示
+- [x] 汉化异常后恢复汉化前文件
+- [x] 改动json格式允许进行提示后选择性汉化
+- [x] 在映射文件中添加转为预览版
+- [x] 支持使用系统http代理,包括环境变量和读系统代理注册表
+- [x] 下载更新的断点续传功能
+- [x] 读取GitHub Desktop的最新版和本地版本比较，如果有新版，则用其他颜色给出提示
+
 </details>
+
+## 星标(收藏)历史
+
+![Star History Chart](https://star-history.dera.page/svg?repos=cngege/GitHubDesktop2Chinese&type=Date)
+
+## 感谢大家的群策群力
+
+![Contributors](https://contrib.rocks/image?repo=cngege/GitHubDesktop2Chinese)
