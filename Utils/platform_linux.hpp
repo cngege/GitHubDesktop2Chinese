@@ -20,6 +20,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <cerrno>
+#include <exception>        // std::set_terminate / std::current_exception
+#include <stdexcept>        // std::exception::what
 #include <vector>
 
 #include <termios.h>
@@ -52,17 +54,21 @@ namespace platform {
 
     inline void pause_any_key() {
         // 提示语由调用方（PAUSE 宏）输出，这里只负责读取单个按键
+        if(!::isatty(STDIN_FILENO)) {
+            // stdin 不是终端（管道 / 重定向 / CI）：读不到有意义的按键，立即返回不阻塞
+            return;
+        }
+        // 丢弃积压的按键：一次运行有两处暂停，中间隔着几十秒的静默替换，用户在这期间的
+        // 按键会留在终端输入队列里（行缓冲 + 自动重复），让结尾的暂停瞬间返回。
+        ::tcflush(STDIN_FILENO, TCIFLUSH);
+
         struct termios oldt = {};
         struct termios newt = {};
-        bool restored = false;
-        if(tcgetattr(STDIN_FILENO, &oldt) == 0) {
+        bool changed = (tcgetattr(STDIN_FILENO, &oldt) == 0);
+        if(changed) {
             newt = oldt;
             newt.c_lflag &= ~(ICANON | ECHO);
             tcsetattr(STDIN_FILENO, TCSANOW, &newt);
-        }
-        else {
-            // 取不到终端属性（例如被重定向），直接按行读取，跳过恢复步骤
-            restored = true;
         }
 
         char c = 0;
@@ -71,7 +77,7 @@ namespace platform {
             n = ::read(STDIN_FILENO, &c, 1);
         } while(n == -1 && errno == EINTR);
 
-        if(!restored) {
+        if(changed) {
             tcsetattr(STDIN_FILENO, TCSANOW, &oldt);
         }
 
@@ -111,6 +117,68 @@ namespace platform {
         ::signal(SIGINT,  detail::termination_signal_handler);
         ::signal(SIGTERM, detail::termination_signal_handler);
         return true;
+    }
+
+    ////////////////////////////////////////////////////////////////////
+    // 致命异常兜底
+    ////////////////////////////////////////////////////////////////////
+
+    namespace detail {
+
+        // SIGSEGV / SIGBUS / SIGILL：只写一行提示，然后恢复默认处理重新投递。
+        // 信号上下文里只做 async-signal-safe 的 write(2)：不 malloc、不 printf，
+        // 也不在这里 pause（tcsetattr/read 不属于 async-signal-safe，且终端窗口
+        // 不会随进程关闭，暂停的意义有限、风险更高）。
+        inline void crash_signal_handler(int sig) {
+            static const char msg[] =
+                "\n[致命错误] 程序收到异常信号（SIGSEGV/SIGBUS/SIGILL）已中止，请把上面几行输出反馈给开发者。\n";
+            ssize_t ignored = ::write(STDERR_FILENO, msg, sizeof(msg) - 1);
+            (void)ignored;
+            ::signal(sig, SIG_DFL);
+            ::raise(sig);
+        }
+
+        // std::terminate 兜底：未捕获的 C++ 异常先打印 what() 再暂停，避免原因被淹没。
+        [[noreturn]] inline void terminate_handler() {
+            static bool entered = false;    // 取异常信息时再次 terminate → 直接终止
+            const char head[] = "\n[致命错误] 程序遇到未处理的 C++ 异常，已中止。\n";
+            ssize_t ignored = ::write(STDERR_FILENO, head, sizeof(head) - 1);
+            (void)ignored;
+            if(!entered) {
+                entered = true;
+                try {
+                    if(std::current_exception()) {
+                        std::rethrow_exception(std::current_exception());
+                    }
+                }
+                catch(const std::exception& e) {
+                    ::fputs("异常信息: ", stderr);
+                    ::fputs(e.what(), stderr);
+                    ::fputc('\n', stderr);
+                }
+                catch(...) {
+                    ::fputs("抛出的对象不是 std::exception 派生类型\n", stderr);
+                }
+            }
+            ::fflush(stdout);
+            ::fflush(stderr);
+            pause_any_key();
+            std::abort();
+        }
+
+    } // namespace detail
+
+    inline void install_crash_guard() {
+        static bool installed = false;      // 幂等：重复调用只生效一次
+        if(installed) {
+            return;
+        }
+        installed = true;
+        std::set_terminate(detail::terminate_handler);
+        ::signal(SIGSEGV, detail::crash_signal_handler);
+        ::signal(SIGBUS,  detail::crash_signal_handler);
+        ::signal(SIGILL,  detail::crash_signal_handler);
+        // 不挂 SIGABRT：terminate 兜底自己会调用 abort()，再处理一次只会重复输出
     }
 
     ////////////////////////////////////////////////////////////////////

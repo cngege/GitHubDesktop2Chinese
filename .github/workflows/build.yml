@@ -39,7 +39,13 @@ jobs:
     - name: Build x64
       # Build your program with the given configuration
       run: chcp 65001 && cmake --build ${{github.workspace}}/build --config ${{env.BUILD_TYPE}}
-      
+
+    - name: Run tests (Windows x64)
+      # 写入/替换失败路径的回归测试依赖真实文件系统语义：只有 Windows 能覆盖
+      # "目标被不含 FILE_SHARE_DELETE 的句柄占用"这条路径（issue #55 的成因）。
+      # 多配置生成器下 ctest 默认找 Debug，必须用 -C 指到本次构建的配置。
+      working-directory: ${{github.workspace}}/build
+      run: chcp 65001 && ctest -C ${{env.BUILD_TYPE}} --output-on-failure
     - name: Configure CMake x86
       # Configure CMake in a 'build' subdirectory. `CMAKE_BUILD_TYPE` is only required if you are using a single-configuration generator such as make.
       # See https://cmake.org/cmake/help/latest/variable/CMAKE_BUILD_TYPE.html?highlight=cmake_build_type
@@ -132,12 +138,12 @@ jobs:
         file ${{github.workspace}}/build/GitHubDesktop2Chinese
         lipo -archs ${{github.workspace}}/build/GitHubDesktop2Chinese || true
 
-    - name: Run platform logic tests (macOS ${{ matrix.arch }})
-      # 运行平台无关逻辑的回归测试（Version 解析 / 代理 URL / scutil / plist 解析）
+    - name: Run tests (macOS ${{ matrix.arch }})
+      # 运行全部已注册回归测试（Version 解析 / 代理 URL / scutil / plist / 写入替换失败路径）
       # 交叉编译产物无法在本机直接运行，仅原生构建执行测试
       if: '!matrix.cross-compile'
       working-directory: ${{github.workspace}}/build
-      run: ctest -R platform_logic_tests --output-on-failure
+      run: ctest --output-on-failure
 
     - name: Rename (macOS ${{ matrix.arch }})
       run: mv ${{github.workspace}}/build/GitHubDesktop2Chinese ${{github.workspace}}/build/GitHubDesktop2Chinese_macos_${{ matrix.arch }}
@@ -184,10 +190,10 @@ jobs:
     - name: Build (Linux ${{ matrix.arch }})
       run: cmake --build ${{github.workspace}}/build --config ${{env.BUILD_TYPE}}
 
-    - name: Run platform logic tests (Linux ${{ matrix.arch }})
-      # 运行平台无关逻辑的回归测试（Version 解析 / 代理 URL / scutil / gsettings / plist / package.json）
+    - name: Run tests (Linux ${{ matrix.arch }})
+      # 运行全部已注册回归测试（Version 解析 / 代理 URL / scutil / gsettings / package.json / 写入替换失败路径）
       working-directory: ${{github.workspace}}/build
-      run: ctest -R platform_logic_tests --output-on-failure
+      run: ctest --output-on-failure
 
     - name: Verify binary architecture (Linux ${{ matrix.arch }})
       run: file ${{github.workspace}}/build/GitHubDesktop2Chinese

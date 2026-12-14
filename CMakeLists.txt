@@ -345,4 +345,42 @@ set_tests_properties(platform_logic_tests PROPERTIES
     PASS_REGULAR_EXPRESSION "ALL PASS"
 )
 
+########################################################################
+# 测试：utils::WriteFile 原子替换与失败路径（issue #55：目标只读 / 被句柄占用）
+########################################################################
+add_executable(test_file_write "tests/test_file_write.cpp")
+# 同 test_platform_logic：主程序的 CXX_STANDARD 不会传递到测试目标，
+# VS 默认按 C++14 编译会报错，必须显式声明 C++20
+target_compile_features(test_file_write PRIVATE cxx_std_20)
+target_compile_definitions(test_file_write PRIVATE FILEVERSION="${FILE_VERSION}")
+
+# 与 test_platform_logic 的区别：被测实现 utils::WriteFile 在 Utils/utils.hpp 里，
+# 而 utils.hpp 会 #define CPPHTTPLIB_OPENSSL_SUPPORT 并 include "http/httplib.h"
+# 与 <spdlog/spdlog.h>（两者都在 include/ 下，spdlog 为 header-only，无需额外链接）。
+# httplib 在开启 OpenSSL 支持时会 #include <openssl/...>，因此这里必须复用
+# 主程序那套 OpenSSL 头文件与库，否则该目标在三个平台上都编不过：
+#   Windows：openssl-proj/include + 仓库下载的预编译 .lib（WIN32 段已 include_directories，
+#            这里显式补齐并链接，避免依赖目录级作用域）
+#   macOS / Linux：find_package(OpenSSL) 的 imported target 会带上头文件路径
+# 测试本身不调用任何网络函数，链接进来的符号不会被引用。
+if(WIN32)
+    target_include_directories(test_file_write PRIVATE
+        "${CMAKE_SOURCE_DIR}/openssl-proj/include")
+    target_link_libraries(test_file_write PRIVATE
+        ${CMAKE_SOURCE_DIR}/openssl-proj/lib/${OPENSSL_SSL_NAME}
+        ${CMAKE_SOURCE_DIR}/openssl-proj/lib/${OPENSSL_CRYPTO_NAME})
+else()
+    target_include_directories(test_file_write PRIVATE ${OPENSSL_INCLUDE_DIR})
+    target_link_libraries(test_file_write PRIVATE OpenSSL::SSL OpenSSL::Crypto)
+endif()
+
+add_test(
+    NAME file_write_tests
+    COMMAND test_file_write
+)
+set_tests_properties(file_write_tests PROPERTIES
+    FAIL_REGULAR_EXPRESSION "FAIL"
+    PASS_REGULAR_EXPRESSION "ALL PASS"
+)
+
 # TODO: 如有需要，请添加测试并安装目标。

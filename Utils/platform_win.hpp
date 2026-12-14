@@ -21,10 +21,21 @@
 #include <vector>
 #include <cctype>
 #include <algorithm>
+#include <cstdlib>          // std::abort / _set_abort_behavior
+#include <exception>        // std::set_terminate / std::current_exception
+#include <stdexcept>        // std::exception::what
 #include <system_error>
 
+// 同 Utils/utils.hpp：<windows.h> 前必须定义，否则旧版 <winsock.h>/<windef.h> 的
+// min/max 宏会与 httplib 的 <winsock2.h>、std::numeric_limits<>::max() 冲突
+#ifndef WIN32_LEAN_AND_MEAN
+    #define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+    #define NOMINMAX
+#endif
+
 #include <windows.h>
-#include <conio.h>          // _getch：不经过 cmd.exe 的按键等待
 #include <winhttp.h>        // GetSystemProxySettings 需要（沿用原实现）
 #include <shellapi.h>       // ShellExecuteW
 
@@ -75,19 +86,64 @@ namespace platform {
         ::SetConsoleCursorPosition(hOut, home);
     }
 
+    namespace detail {
+
+        // 等待一次"按键按下"事件。
+        // 用 ReadConsoleInput 而不是 _getch：_getch 走 CRT 的 conio 通道，除了控制台输入
+        // 队列外还有一层内部缓冲，FlushConsoleInputBuffer 清不掉那层，残留按键依旧会让
+        // 本次等待瞬间返回。直接读原始输入记录才能确保"丢弃积压 + 只消费一个按键"。
+        inline bool wait_console_keydown(HANDLE hIn) {
+            INPUT_RECORD rec{};
+            DWORD got = 0;
+            while(::ReadConsoleInputW(hIn, &rec, 1, &got) && got == 1) {
+                if(rec.EventType == KEY_EVENT && rec.Event.KeyEvent.bKeyDown) {
+                    return true;    // 收到一次真实按键，其余积压留给下一次 Flush
+                }
+            }
+            return false;   // 读失败（句柄已失效等）：交给调用方走 CONIN$ 兜底
+        }
+
+        // 打开控制台终端的输入句柄（不依赖 fd0 / 标准句柄是否被重定向）。
+        // 失败返回 INVALID_HANDLE_VALUE。
+        inline HANDLE open_console_input() {
+            return ::CreateFileW(L"CONIN$",
+                                 GENERIC_READ | GENERIC_WRITE,
+                                 FILE_SHARE_READ | FILE_SHARE_WRITE,
+                                 nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        }
+
+    } // namespace detail
+
     inline void pause_any_key() {
         // 直接读控制台（不经过 cmd.exe）。
-        // 注意：_getch 会绕过 stdin 重定向，若在管道/CI 场景下调用会永久阻塞，
-        // 因此 stdin 不是控制台时立即返回（等价于 pause 读到 EOF 的行为）。
+        // 读键前必须先丢弃积压的按键事件：一次运行有两处暂停，中间隔着几十秒的静默替换，
+        // 键盘自动重复产生的多条 keydown 会让结尾的暂停以 0 毫秒返回（issue #55）。
         HANDLE hIn = ::GetStdHandle(STD_INPUT_HANDLE);
-        if(hIn == INVALID_HANDLE_VALUE || hIn == nullptr) {
+        if(hIn != nullptr && hIn != INVALID_HANDLE_VALUE) {
+            DWORD mode = 0;
+            if(::GetConsoleMode(hIn, &mode) != 0) {
+                ::FlushConsoleInputBuffer(hIn);
+                if(detail::wait_console_keydown(hIn)) {
+                    return;
+                }
+                // 句柄虽像控制台但读不出记录：落到下面的 CONIN$ 兜底
+            }
+        }
+
+        // 上面拿不到可用的控制台输入，有两种可能，必须区分开：
+        //  1) 有控制台，只是标准输入句柄不可用（prog < file；或提权子进程 FreeConsole
+        //     接管父控制台时标准句柄尚未刷新）—— 此时仍然应当暂停，否则用户看不到结尾的错误；
+        //  2) 根本没有控制台（纯管道 / 服务 / CI）—— 必须立即返回，阻塞会让 CI 挂死。
+        if(::GetConsoleWindow() == nullptr) {
             return;
         }
-        DWORD mode = 0;
-        if(::GetConsoleMode(hIn, &mode) == 0) {
+        HANDLE hCon = detail::open_console_input();
+        if(hCon == INVALID_HANDLE_VALUE) {
             return;
         }
-        ::_getch();
+        ::FlushConsoleInputBuffer(hCon);
+        detail::wait_console_keydown(hCon);
+        ::CloseHandle(hCon);
     }
 
     inline bool is_shift_pressed() {
@@ -125,6 +181,146 @@ namespace platform {
 
     inline bool register_close_confirmation() {
         return SetConsoleCtrlHandler(detail::ConsoleHandler, TRUE) != FALSE;
+    }
+
+    ////////////////////////////////////////////////////////////////////
+    // 致命异常兜底（issue #55 的另一类成因：异常导致窗口秒关）
+    ////////////////////////////////////////////////////////////////////
+
+    namespace detail {
+
+        // 崩溃兜底专用的裸输出：直接写控制台终端，绕开 spdlog 与 CRT 流缓冲。
+        // 触发时堆可能已被写坏，这里任何一次内存分配（std::string / printf 的
+        // 惰性初始化）都可能二次崩溃，所以只用栈上缓冲 + WriteConsoleW。
+        inline void raw_console_write(const wchar_t* text) {
+            size_t len = 0;
+            while(text[len] != L'\0') {
+                ++len;        // 手写长度：lstrlenW 在新 SDK 返回 size_t，隐式转 DWORD 会告警
+            }
+            if(len == 0) {
+                return;
+            }
+            DWORD mode = 0;
+            HANDLE h = ::GetStdHandle(STD_OUTPUT_HANDLE);
+            bool owned = false;
+            if(h == nullptr || h == INVALID_HANDLE_VALUE || !::GetConsoleMode(h, &mode)) {
+                // 输出被重定向或标准句柄已失效（如父控制台被销毁）：直接开终端设备
+                h = ::CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE,
+                                  FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                                  OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+                if(h == INVALID_HANDLE_VALUE) {
+                    return;     // 无控制台（纯管道 / 服务）：放弃输出，绝不阻塞
+                }
+                owned = true;
+            }
+            DWORD written = 0;
+            ::WriteConsoleW(h, text, static_cast<DWORD>(len), &written, nullptr);
+            if(owned) {
+                ::CloseHandle(h);
+            }
+        }
+
+        // 定宽十六进制输出（0x%08X 的手写版，理由同上：不能用格式化函数）
+        inline void raw_print_hex(const wchar_t* prefix, unsigned long long value, int width) {
+            static const wchar_t digits[] = L"0123456789ABCDEF";
+            wchar_t text[64] = {};
+            int n = 0;
+            for(const wchar_t* p = prefix; *p != L'\0' && n < 32; ++p) {
+                text[n++] = *p;
+            }
+            text[n++] = L'0';
+            text[n++] = L'x';
+            for(int shift = (width - 1) * 4; shift >= 0 && n < 60; shift -= 4) {
+                text[n++] = digits[static_cast<size_t>((value >> shift) & 0xFull)];
+            }
+            text[n++] = L'\r';
+            text[n++] = L'\n';
+            raw_console_write(text);
+        }
+
+        // 常见异常码的用户可读含义（README 里 issue #34 就是第一条）
+        inline const wchar_t* exception_meaning(DWORD code) {
+            switch(code) {
+                case 0xC0000005: return L"含义: 访问违例（读写非法内存，多见于 DLL 版本不匹配）";
+                case 0xC00000FD: return L"含义: 栈溢出（递归过深或栈上超大对象）";
+                case 0xC0000409: return L"含义: 栈缓冲区破坏 / 安全检查失败（__fastfail）";
+                case 0xC0000374: return L"含义: 堆已损坏";
+                case 0xE06D7363: return L"含义: 未处理的 C++ 异常";
+                default:         return L"含义: 未知异常，请把上面两行十六进制值反馈给开发者";
+            }
+        }
+
+        // 未处理异常的最后防线。
+        // MSVC 默认 /EHsc，访问违例、栈溢出这类 SEH 异常不会被主程序的 catch(...) 接住，
+        // 进程直接终止，用户只看到"输出戛然而止 + 窗口一闪即关"。
+        // 注意：0xC0000409 若由 __fastfail 抛出会绕过异常调度，本处理器收不到；
+        // 但真实的 STATUS_STACK_OVERFLOW 与普通访问违例都能走到这里。
+        inline LONG WINAPI unhandled_exception_filter(EXCEPTION_POINTERS* info) {
+            static bool reported = false;   // 处理器内部二次异常时不再重复打印/暂停
+            raw_console_write(L"\r\n[致命错误] 程序遇到未处理的异常，已中止。\r\n");
+            if(reported) {
+                return EXCEPTION_EXECUTE_HANDLER;
+            }
+            reported = true;
+
+            DWORD code = 0;
+            unsigned long long address = 0;
+            if(info != nullptr && info->ExceptionRecord != nullptr) {
+                code = static_cast<DWORD>(info->ExceptionRecord->ExceptionCode);
+                address = reinterpret_cast<unsigned long long>(info->ExceptionRecord->ExceptionAddress);
+            }
+            raw_print_hex(L"异常代码: ", code, 8);
+            raw_print_hex(L"异常地址: ", address, 16);
+            raw_console_write(exception_meaning(code));
+            raw_console_write(L"\r\n");
+            raw_console_write(L"请把以上内容反馈给开发者。\r\n");
+            pause_any_key();
+            return EXCEPTION_EXECUTE_HANDLER;
+        }
+
+        // std::terminate 兜底：未捕获的 C++ 异常、noexcept 函数抛出、析构里抛出等。
+        [[noreturn]] inline void terminate_handler() {
+            static bool entered = false;    // 取异常信息时再次 terminate → 直接终止
+            raw_console_write(L"\r\n[致命错误] 程序遇到未处理的 C++ 异常，已中止。\r\n");
+            if(!entered) {
+                entered = true;
+                try {
+                    if(std::current_exception()) {
+                        std::rethrow_exception(std::current_exception());
+                    }
+                }
+                catch(const std::exception& e) {
+                    wchar_t buf[512] = {};
+                    if(::MultiByteToWideChar(CP_UTF8, 0, e.what(), -1, buf, 511) > 0) {
+                        raw_console_write(L"异常信息: ");
+                        raw_console_write(buf);
+                        raw_console_write(L"\r\n");
+                    }
+                    else {
+                        raw_console_write(L"异常信息无法解析（编码非法）\r\n");
+                    }
+                }
+                catch(...) {
+                    raw_console_write(L"抛出的对象不是 std::exception 派生类型\r\n");
+                }
+            }
+            pause_any_key();
+            std::abort();
+        }
+
+    } // namespace detail
+
+    inline void install_crash_guard() {
+        static bool installed = false;      // 幂等：重复调用只生效一次
+        if(installed) {
+            return;
+        }
+        installed = true;
+        ::SetUnhandledExceptionFilter(detail::unhandled_exception_filter);
+        std::set_terminate(detail::terminate_handler);
+        // abort 时不再写 "This application has requested the Runtime to terminate..."
+        // 也不弹 WER 对话框：原因上面已经打印并暂停过，重复提示只会让用户以为卡住
+        ::_set_abort_behavior(0, _WRITE_ABORT_MSG | _CALL_REPORTFAULT);
     }
 
     ////////////////////////////////////////////////////////////////////
@@ -482,17 +678,24 @@ namespace platform {
         // 提权子进程默认会被分配一个新的控制台窗口（父进程是 AppInfo 服务，不带控制台）。
         // 直接 AttachConsole 会因"进程已附着在控制台上"而失败，
         // 因此失败时先释放自己的控制台再接管父进程的，避免用户看到两个黑窗口。
-        if(!::AttachConsole(static_cast<DWORD>(parent_pid))) {
+        bool console_ready = ::AttachConsole(static_cast<DWORD>(parent_pid)) != FALSE;
+        if(!console_ready) {
             ::FreeConsole();
-            if(!::AttachConsole(static_cast<DWORD>(parent_pid))) {
+            console_ready = ::AttachConsole(static_cast<DWORD>(parent_pid)) != FALSE;
+            if(!console_ready) {
                 // 父进程可能已经退出：重新申请一个控制台，保证输出不丢失
                 if(::AllocConsole()) {
                     ::ShowWindow(::GetConsoleWindow(), SW_SHOW);
+                    console_ready = true;
                 }
-                return;
             }
         }
-        // 接管后需要重新绑定标准流到该控制台，否则仍写到原来的管道/重定向
+        if(!console_ready) {
+            return;     // 接管与分配都失败：无控制台可用，保持原有的静默行为
+        }
+        // AttachConsole 成功和 AllocConsole 兜底成功这两条路径都必须重绑标准流，
+        // 否则 fd0/1/2 仍指向 FreeConsole 时已销毁的旧句柄（GetFileType 返回 0），
+        // 子进程在新控制台里的输出会全程静默丢失，"按任意键"也读不到按键。
         FILE* dummy = nullptr;
         ::freopen_s(&dummy, "CONOUT$", "w", stdout);
         ::freopen_s(&dummy, "CONOUT$", "w", stderr);
