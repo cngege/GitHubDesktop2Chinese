@@ -1210,6 +1210,11 @@
 		["onErrorDetails\\},\"Details\"","onErrorDetails},\"详情\""],
 		["title:\"Local commit run\"","title:\"本地提交流程\""],
 		["description:\"Finish or cancel before syncing\"","description:\"同步前请完成或取消当前操作\""],
+		["\"Reasoning models \\(o1, o3, GPT-5 reasoning variants, etc\\.\\) think before responding\\. Higher levels are slower but produce better answers on complex tasks\\. Leave on \"","\"推理型模型（o1、o3、GPT-5 推理版本等）会先思考再输出。更高推理等级速度更慢，但在复杂任务上效果更好。非推理模型可填 \""],
+		[",null,\"Default\"\\),",",null,\"默认\"),"],
+		["\" for non-reasoning models or to let the provider pick.\"","\"以交由服务商自动选择\""],
+		[":\"Add\"",":\"添加\""],
+		["\"\\(unchanged\\)\"","\"(没有修改)\""],
 		["\"\"","\"\""]
 	],
 	"renderer_dev": [
