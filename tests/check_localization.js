@@ -165,9 +165,11 @@ const checkSection = (section, text, tag) => {
     if (!platformMatches(it[3])) continue; // 平台限定：非当前平台的规则跳过
     lintReplacement(`${tag} ${it[0]}`, it[1]);
     try {
-      if (new RegExp(it[0]).test(text)) continue;
-      console.log(`[${tag}] ${it[0]}`);
-      total++;
+      // 主匹配成功时，加载器仍需要第三项来填充 #{n}。
+      if (!new RegExp(it[0]).test(text)) {
+        console.log(`[${tag}] ${it[0]}`);
+        total++;
+      }
     } catch (e) {
       console.log(`[${tag}] 无效正则(${e.message}): ${it[0]}`);
       total++;
@@ -195,9 +197,10 @@ const checkSelect = (text, file, tag) => {
       if (!Array.isArray(v) || skip(v[0])) continue;
       lintReplacement(`${tag} ${v[0]}`, v[1]);
       try {
-        if (new RegExp(v[0]).test(text)) continue;
-        console.log(`[${tag}] ${v[0]}`);
-        total++;
+        if (!new RegExp(v[0]).test(text)) {
+          console.log(`[${tag}] ${v[0]}`);
+          total++;
+        }
       } catch (e) {
         console.log(`[${tag}] 无效正则(${e.message}): ${v[0]}`);
         total++;
