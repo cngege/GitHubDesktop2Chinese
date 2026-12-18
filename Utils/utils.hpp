@@ -663,11 +663,22 @@ public:
 
         DWORD written = 0;
         const BOOL ok = ::WriteFile(hFile, txt.data(), static_cast<DWORD>(txt.size()), &written, nullptr);
-        const DWORD err = ok ? 0 : ::GetLastError();
+        DWORD err = ok ? 0 : ::GetLastError();
+        bool complete = (ok != FALSE) && static_cast<std::size_t>(written) == txt.size();
+        // 写成功只表示数据交给了系统缓存；卷满时真正的失败可能要到刷盘/关闭才暴露。
+        // 因此刷盘失败同样算写入失败，否则 WriteFile 会把内容不完整的临时文件
+        // 替换到 main.js / renderer.js（比直接失败更糟）。
+        if (complete && ::FlushFileBuffers(hFile) == FALSE) {
+            complete = false;
+            err = ::GetLastError();
+        }
         ::CloseHandle(hFile);
 
-        if (!ok || static_cast<std::size_t>(written) != txt.size()) {
-            spdlog::error("打开并写入目标文件:{} 时失败 - 错误码 {} ({})", filename.string(), err, SysErrorText(err));
+        if (!complete) {
+            // 短写时错误码可能是 0，带上已写字节数才不会显示成"错误码 0 (成功)"这种无意义结论
+            spdlog::error("打开并写入目标文件:{} 时失败 - 错误码 {} ({})，已写入 {}/{} 字节",
+                          filename.string(), err, SysErrorText(err),
+                          static_cast<unsigned long long>(written), static_cast<unsigned long long>(txt.size()));
             return false;
         }
         return true;
@@ -679,7 +690,17 @@ public:
             spdlog::error("打开并写入目标文件:{} 时失败 - 错误码 {} ({})", filename.string(), err, SysErrorText(err));
             return false;
         }
+        // write() 只把数据放进 ofstream 的缓冲区，磁盘满 / 配额耗尽这类错误往往要等到
+        // close() 刷盘才浮现（libstdc++ 此时置 badbit，errno 由底层 write/fsync 留下）。
+        // 不检查就等于"写入成功"，随后不完整的临时文件会被替换到 main.js / renderer.js。
+        errno = 0;
         out.close();
+        if (!out) {
+            const int err = errno;
+            spdlog::error("目标文件:{} 的内容未能全部落盘(关闭时失败) - 错误码 {} ({})，"
+                          "请检查磁盘空间或配额", filename.string(), err, SysErrorText(err));
+            return false;
+        }
         return true;
 #endif
     }
