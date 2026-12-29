@@ -1237,6 +1237,7 @@
 		["\" for non-reasoning models or to let the provider pick.\"","\"以交由服务商自动选择\""],
 		[":\"Add\"",":\"添加\""],
 		["\"\\(unchanged\\)\"","\"(没有修改)\""],
+		["\"Assisted commits\"","\"辅助提交\""],
 		["\"\"","\"\""]
 	],
 	"renderer_dev": [
