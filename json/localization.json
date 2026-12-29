@@ -1240,6 +1240,7 @@
 		["\"Unable to open external editor\"","\"无法打开外部编辑器\""],
 		["`No suitable editors installed for GitHub Desktop to launch. Install \\$\\{([A-Za-z$_][\\w$]*).(.).name\\} for your platform and restart GitHub Desktop to try again.`","`未安装适合 GitHub Desktop 启动的编辑器。请为您的平台安装$${$1.$2.name}，然后重新启动 GitHub Desktop 以重试。`"],
 		["\"This path does not appear to be a valid executable.\"","\"此路径似乎不是有效的可执行文件。\""],
+		["\"Assisted commits\"","\"辅助提交\""],
 		["\"\"","\"\""]
 	],
 	"renderer_dev": [
