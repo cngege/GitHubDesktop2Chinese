@@ -689,7 +689,14 @@ static int run_main(int argc, char* argv[])
     platform::set_console_title(FileVer.toString(true).c_str());
 
     if (LocalizationJSON.empty()) {
-        LocalizationJSON = "localization.json";
+        const fs::path executable = platform::executable_path();
+        const fs::path bundled_json = executable.empty() ? fs::path{} : executable.parent_path() / "localization.json";
+        if(!bundled_json.empty() && exists_nothrow(bundled_json)) {
+            LocalizationJSON = bundled_json;
+        }
+        else {
+            LocalizationJSON = "localization.json";
+        }
     }
 
     if(!rollback && !exists_nothrow(LocalizationJSON)) {
@@ -834,7 +841,7 @@ static int run_main(int argc, char* argv[])
         if (only_read_from_remote) {
             spdlog::info("尝试从远程仓库中获取");
             std::string httpjson;
-            if (utils::ReadHttpDataString("https://raw.githubusercontent.com" , "/cngege/GitHubDesktop2Chinese/master/json/localization.json", httpjson, proxy)) {
+            if (utils::ReadHttpDataString("https://raw.githubusercontent.com" , "/cngege/GitHubDesktop2Chinese/main/json/localization.json", httpjson, proxy)) {
                 if(parse_localization_from_remote(httpjson)) {
                     spdlog::info("远程读取成功");
                 }
@@ -858,7 +865,7 @@ static int run_main(int argc, char* argv[])
                 spdlog::warn("没有指定,或从指定位置没有发现 {} 文件", "localization.json");
                 spdlog::info("尝试从远程仓库中获取");
                 std::string httpjson;
-                if (utils::ReadHttpDataString("https://raw.githubusercontent.com" , "/cngege/GitHubDesktop2Chinese/master/json/localization.json", httpjson, proxy)) {
+                if (utils::ReadHttpDataString("https://raw.githubusercontent.com" , "/cngege/GitHubDesktop2Chinese/main/json/localization.json", httpjson, proxy)) {
                     if(parse_localization_from_remote(httpjson)) {
                         spdlog::info("远程读取成功");
                     }
@@ -877,6 +884,7 @@ static int run_main(int argc, char* argv[])
             else
             {
                 // 本地读取汉化文件到json中
+                spdlog::info("读取本地化映射文件: {}", LocalizationJSON.string());
                 std::ifstream config(LocalizationJSON);
                 if (!config) {
                     spdlog::error("localization.json 打开失败,无法读取");

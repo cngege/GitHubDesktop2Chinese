@@ -257,6 +257,19 @@ namespace platform {
 
     } // namespace detail
 
+    inline fs::path executable_path() {
+        std::vector<char> buffer(1024);
+        for(;;) {
+            const ssize_t length = ::readlink("/proc/self/exe", buffer.data(), buffer.size());
+            if(length < 0) {
+                return {};
+            }
+            if(static_cast<size_t>(length) < buffer.size()) {
+                return fs::path(std::string(buffer.data(), static_cast<size_t>(length)));
+            }
+            buffer.resize(buffer.size() * 2);
+        }
+    }
     inline std::optional<GitHubDesktopInstall> find_github_desktop() {
         bool found_install = false; // 存在安装根，但资源目录可能无效
         // 记录发现了安装根但资源目录均无效的位置, 全部候选遍历后再抛出

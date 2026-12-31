@@ -110,6 +110,9 @@ namespace platform {
         std::string source;             // 发现来源描述（用于日志输出，如 "注册表" / "应用程序目录"）
     };
 
+    // 当前加载器可执行文件的绝对路径，用于定位同目录的本地化映射文件。
+    fs::path executable_path();
+
     // 自动发现本地 GitHub Desktop 安装。
     //  - Windows：优先读注册表；只读方式打开，失败或拼出的资源目录无效时
     //    回退扫描 %LOCALAPPDATA%\GitHubDesktop\app-<版本>\resources\app。

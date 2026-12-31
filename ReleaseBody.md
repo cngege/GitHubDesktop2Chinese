@@ -76,7 +76,7 @@
 
 ### 程序说明  
 1. 可以仅下载二进制程序,双击运行后自动汉化  
-2. 如果运行提示出错,可重试或下载[此JSON文件](https://github.com/cngege/GitHubDesktop2Chinese/blob/master/json/localization.json)后放在同目录后运行二进制程序  
+2. 如果运行提示出错,可重试或下载[此JSON文件](https://github.com/cngege/GitHubDesktop2Chinese/blob/main/json/localization.json)后放在同目录后运行二进制程序
 3. **若使用GitHub 仓库作为json文件源，请升级加载器到最新版本**
 4. `GitHubDesktop2Chinese.exe` 为64位程序
 5. `GitHubDesktop2Chinese_x86.exe` 为32位程序
