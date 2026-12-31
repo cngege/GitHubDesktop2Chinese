@@ -659,6 +659,11 @@ namespace platform {
 
     } // namespace detail
 
+    inline fs::path executable_path() {
+        const std::wstring path = detail::current_module_path();
+        return path.empty() ? fs::path{} : fs::path(path);
+    }
+
     inline bool is_elevated() {
         return detail::token_is_elevated();
     }

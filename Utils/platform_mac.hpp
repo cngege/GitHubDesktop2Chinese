@@ -21,6 +21,7 @@
 #include <signal.h>
 
 #include <CoreGraphics/CoreGraphics.h>
+#include <mach-o/dyld.h>
 // 注意：不包含 <Foundation/Foundation.h>。本文件按 C++ 编译，而 Foundation 是
 // Objective-C 头（NSObjCRuntime.h 会引入 NSString 等 ObjC 类型），按 C++ 编译会
 // 报 "expected unqualified-id" / "unknown type name 'NSString'"。
@@ -226,6 +227,19 @@ namespace platform {
 
     } // namespace detail
 
+    inline fs::path executable_path() {
+        std::vector<char> buffer(1024);
+        for(;;) {
+            uint32_t size = static_cast<uint32_t>(buffer.size());
+            if(_NSGetExecutablePath(buffer.data(), &size) == 0) {
+                return fs::path(buffer.data());
+            }
+            if(size <= buffer.size()) {
+                return {};
+            }
+            buffer.resize(size);
+        }
+    }
     inline std::optional<GitHubDesktopInstall> find_github_desktop() {
         // 候选安装位置：/Applications 与 ~/Applications
         std::vector<fs::path> candidates = {

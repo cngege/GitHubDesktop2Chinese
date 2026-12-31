@@ -45,7 +45,7 @@
 [GOTO BiliBili Video](https://www.bilibili.com/video/BV17HpSeHEaC/)
 
 > 第一种方法: 下载或自行构建 GitHubDesktop2Chinese.exe 双击运行, 自动联网获取最新 localization.json 完成汉化  
-> 第二种方法: 下载或自行构建 GitHubDesktop2Chinese.exe 和 localization.json 放在同一个文件夹。运行程序即可  
+> 第二种方法: 下载或自行构建 GitHubDesktop2Chinese.exe 和 localization.json 放在同一个文件夹。加载器会优先读取程序所在目录中的映射文件，即使从其他工作目录启动也能生效；也可用 `-j` 指定映射文件路径。
 > macOS / Linux 用户下载对应架构的二进制，先 `chmod +x` 再运行（见下方平台说明）  
 > GitHubDesktop 每次版本更新都需要运行一次此程序才能完成汉化
 
